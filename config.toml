@@ -2,10 +2,10 @@
 toolbarMode = "minimal"
 
 [theme.light]
-primaryColor = "#0891b2"
+primaryColor = "#f97316"
 
 [theme.dark]
-primaryColor = "#22d3ee"
+primaryColor = "#fb923c"
 
 [browser]
 gatherUsageStats = false
