@@ -3,12 +3,14 @@ from __future__ import annotations
 import streamlit as st
 
 from halaman import analisis, bantuan, pengaturan, riwayat, ringkasan, sistem
-from ui import CSS, css_tema, get_store, init_state, render_navbar
+from ui import CSS, css_kaca, latar_html, css_tema, get_store, init_state, render_navbar, render_siderail
 
 st.set_page_config(page_title="Smart Air Sentinel", page_icon="🛰️", layout="wide",
                    initial_sidebar_state="collapsed")
 init_state()
 st.markdown(CSS, unsafe_allow_html=True)
+st.markdown(css_kaca(), unsafe_allow_html=True)
+st.markdown(latar_html(), unsafe_allow_html=True)
 st.markdown(css_tema(), unsafe_allow_html=True)
 store = get_store()
 
@@ -22,7 +24,8 @@ halaman = [
 ]
 nav = st.navigation(halaman, position="hidden")
 aktif = next((i for i, p in enumerate(halaman) if p is nav), 0)
-render_navbar(halaman, store, aktif)
+render_siderail(halaman, aktif)
+render_navbar(store)
 
 
 def _notifier() -> None:
@@ -47,6 +50,7 @@ def _notifier() -> None:
 
 st.fragment(run_every=2)(_notifier)()
 
-nav.run()
+with st.container(key="halaman"):   # dibungkus agar bisa diberi animasi masuk tiap pindah halaman
+    nav.run()
 
 st.markdown('<div class="footer">Smart Air Sentinel · Kelompok Liminal · SMAN 1 Kota Bogor</div>', unsafe_allow_html=True)
