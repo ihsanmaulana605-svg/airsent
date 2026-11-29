@@ -57,17 +57,20 @@ def ringkasan() -> None:
         d15 = filter_df(df_all, [], 15)
         st1 = analitik.statistik(d15, "asap")
         grid([kartu("Puncak asap (15 menit)", f"{st1['maks']:g}%" if st1 else "Tidak tersedia", aksen="#dc2626"),
-              kartu("Rata-rata asap (15 menit)", angka(st1["rata"], 1, "%") if st1 else "Tidak tersedia", aksen="#0891b2"),
+              kartu("Rata-rata asap (15 menit)", angka(st1["rata"], 1, "%") if st1 else "Tidak tersedia", aksen="#f97316"),
               kartu("Pesan data diterima", f"{s['total_data']}", "sejak dashboard berjalan", aksen="#8b5cf6")], 3)
 
         st.subheader("Perubahan status terbaru")
         log = s["status_log"][::-1][:5]
         if not log:
             st.caption("Belum ada perubahan status sejak dashboard berjalan.")
-        for x in log:
-            w = WARNA_STATUS[x["ke"]]
-            st.markdown(f"<span style='color:{w};font-weight:700'>●</span> **{x['dari']} → {x['ke']}** "
-                        f"(asap {x['asap']:g}%) · {format_wib(x['waktu'])}", unsafe_allow_html=True)
+        else:
+            item = "".join(
+                f"<div class='log-item' style='--lw:{WARNA_STATUS[x['ke']]}'><span class='log-dot'></span>"
+                f"<span class='log-t'>{esc(x['dari'])} → {esc(x['ke'])}</span>"
+                f"<span style='opacity:.8'>asap {x['asap']:g}%</span>"
+                f"<span class='log-w'>{esc(format_wib(x['waktu']))}</span></div>" for x in log)
+            st.markdown(f"<div class='log-list'>{item}</div>", unsafe_allow_html=True)
 
     live(_isi)
 
@@ -93,7 +96,7 @@ def analisis() -> None:
         render_waktu(s)
 
         kartu_stat = []
-        for nama, kol, satuan, des, ak in [("Asap", "asap", "%", 0, "#0891b2"), ("Suhu", "suhu", " °C", 1, "#ea580c"),
+        for nama, kol, satuan, des, ak in [("Asap", "asap", "%", 0, "#f97316"), ("Suhu", "suhu", " °C", 1, "#f43f5e"),
                                            ("Kelembapan", "lembab", "% RH", 0, "#2563eb")]:
             stt = analitik.statistik(df, kol)
             if stt:
@@ -224,12 +227,12 @@ def sistem() -> None:
         st.write("")
         up = (s["now"] - s["started"]).total_seconds()
         laju = analitik.laju_pesan_per_menit(df)
-        grid([kartu("Dashboard aktif", teks_durasi(up), f"sejak {format_wib(s['started'])}", aksen="#0891b2"),
+        grid([kartu("Dashboard aktif", teks_durasi(up), f"sejak {format_wib(s['started'])}", aksen="#f97316"),
               kartu("Pesan data", f"{s['total_data']}", f"{s['invalid_count']} ditolak", aksen="#16a34a"),
               kartu("Pesan status", f"{s['total_status']}", f"Terakhir: {esc(format_wib(s['device_status_time'], False))}",
                     aksen="#8b5cf6"),
               kartu("Laju pesan", angka(laju, 1, "/menit") if laju else "Tidak tersedia", "dari 60 pesan terakhir",
-                    aksen="#ea580c")])
+                    aksen="#f43f5e")])
 
         st.subheader("Diagnosis")
         cek, saran = _diagnosis(s)
@@ -256,6 +259,10 @@ def pengaturan() -> None:
     st.subheader("Tampilan & tema")
     st.info("Tema **Terang / Sistem / Gelap** dipilih lewat tombol di bar atas (kanan). Pilihan ini berlaku untuk aplikasi "
             "ini saja dan tidak bergantung pada menu Settings Streamlit. **Sistem** mengikuti tema perangkat/browser kamu.")
+
+    st.toggle("Animasi & efek gerak", key="pref_anim",
+              help="Latar aurora, kilau, dan transisi. Matikan bila perangkat terasa berat. "
+                   "Kedip alarm BAHAYA tetap aktif.")
 
     st.subheader("Pembaruan data")
     st.caption("Tombol **Live** (jeda/lanjut) ada di bar atas.")
