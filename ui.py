@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import functools
 import html
+import random
 
 import pandas as pd
 import streamlit as st
@@ -10,84 +12,275 @@ from data_manager import STATUS_VALID, DataStore, format_wib, teks_usia
 from mqtt_client import get_service
 
 WARNA_STATUS = {"AMAN": "#16a34a", "WASPADA": "#d97706", "BAHAYA": "#dc2626"}
-WARNA_TONE = {"ok": "#16a34a", "warn": "#d97706", "bad": "#dc2626", "idle": "#64748b", "info": "#0891b2"}
+WARNA_TONE = {"ok": "#16a34a", "warn": "#d97706", "bad": "#dc2626", "idle": "#64748b", "info": "#0ea5e9"}
 RENTANG = {"5 menit": 5, "15 menit": 15, "1 jam": 60, "Semua": None}
 TEMA_OPSI = [":material/light_mode: Terang", ":material/computer: Sistem", ":material/dark_mode: Gelap"]
 
 PREF_BAWAAN = {
     "live": True, "pref_tema": ":material/computer: Sistem", "pref_refresh": 1, "pref_titik": 300, "pref_ma": 1,
-    "pref_notif": True, "pref_ambang": True,
+    "pref_notif": True, "pref_ambang": True, "pref_anim": True,
     "f_status": list(STATUS_VALID), "f_rentang": "Semua", "f_baris": 100, "f_invalid": False,
     "a_rentang": "15 menit",
 }
 
 CSS = """
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+/* ============ DASAR ============ */
 header[data-testid="stHeader"] {background: transparent !important; pointer-events: none;}
 header[data-testid="stHeader"] [data-testid="stToolbar"], header[data-testid="stHeader"] [data-testid="stStatusWidget"] {pointer-events: auto;}
 [data-testid="stAppDeployButton"] {display: none !important;}
-.block-container {padding-top: 1rem !important; padding-bottom: 3rem; max-width: 1320px;}
+.block-container {padding-top: 1rem !important; padding-bottom: 3rem; max-width: 1360px;}
 [data-testid="stToastContainer"] {top: auto !important; bottom: 1.2rem !important; right: 1.2rem !important;}
+html body .stApp {background: #0d1116; isolation: isolate;}
+[data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {background: transparent !important;}
+.stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp button, .stApp input,
+.brand-t, .judul, .k-nilai, .hero-t {font-family: 'Plus Jakarta Sans', 'Source Sans Pro', system-ui, sans-serif;}
+
+/* ============ LATAR: LANGIT MALAM, PLANET, ORBIT, PEGUNUNGAN ============ */
+.langit {position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  background:
+    radial-gradient(70% 45% at 50% 32%, rgba(214,226,236,.42), transparent 70%),
+    radial-gradient(55% 25% at 18% 42%, rgba(190,204,216,.22), transparent 70%),
+    radial-gradient(50% 22% at 85% 30%, rgba(190,204,216,.18), transparent 70%),
+    linear-gradient(180deg, #3e4955 0%, #66737f 30%, #7d8a95 48%, #4a5560 66%, #161b21 100%);}
+.langit::after {content: ""; position: absolute; inset: 0; background: var(--haze);}
+.langit > div, .langit > svg {position: absolute; inset: 0; width: 100%; height: 100%;}
+.langit svg {display: block;}
+.lg-l {will-change: opacity;}
+.lg-l.s1 {animation: twinkle 4.2s ease-in-out infinite;}
+.lg-l.s2 {animation: twinkle 5.6s 1.4s ease-in-out infinite;}
+.lg-l.s3 {animation: twinkle 3.4s .7s ease-in-out infinite;}
+.lg-ring {transform-origin: 800px 380px; animation: putar 140s linear infinite;}
+.lg-ring.r2 {animation-duration: 210s; animation-direction: reverse;}
+.lg-orbit {stroke-dasharray: 2 5; animation: alir 30s linear infinite;}
+.lg-orbit.o2 {animation-duration: 46s; animation-direction: reverse;}
+.lg-orbit.o3 {animation-duration: 62s;}
+.lg-ombak {animation: ombak 9s ease-in-out infinite alternate;}
+@keyframes twinkle {0%, 100% {opacity: 1;} 50% {opacity: .25;}}
+@keyframes putar {to {transform: rotate(360deg);}}
+@keyframes alir {to {stroke-dashoffset: -280;}}
+@keyframes ombak {from {transform: translateX(-14px);} to {transform: translateX(14px);}}
+
+/* ============ KEYFRAMES UI ============ */
 @keyframes pulse {0% {box-shadow: 0 0 0 0 var(--pc, rgba(220,38,38,.55));} 70% {box-shadow: 0 0 0 12px rgba(0,0,0,0);}
                   100% {box-shadow: 0 0 0 0 rgba(0,0,0,0);}}
+@keyframes fadeUp {from {opacity: 0; transform: translateY(14px) scale(.985);} to {opacity: 1; transform: none;}}
+@keyframes fadeIn {from {opacity: 0;} to {opacity: 1;}}
+@keyframes grow {from {transform: scaleX(0);} to {transform: scaleX(1);}}
+@keyframes ripple {0% {box-shadow: 0 0 0 0 var(--rc);} 100% {box-shadow: 0 0 0 .9em transparent;}}
+@keyframes railIn {from {opacity: 0; transform: translateX(-40px) scale(.96);} to {opacity: 1; transform: none;}}
+@keyframes dockIn {from {opacity: 0; transform: translateY(40px);} to {opacity: 1; transform: none;}}
 
-.st-key-navbar {position: sticky; top: .5rem; z-index: 100; margin: 0 0 1.1rem 0; padding: 12px 18px 10px 18px;
-  border-radius: 20px; border: 1px solid rgba(128,128,128,.30);
-  background: linear-gradient(135deg, rgba(8,145,178,.16), rgba(37,99,235,.10) 55%, rgba(128,128,128,.10));
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 10px 34px rgba(0,0,0,.16);
-  padding-right: 18px;}
+/* ============ PERMUKAAN KACA ============ */
+.st-key-navbar, .kartu, .ind, .hero, .chip, .log-item, .footer,
+[data-testid="stPlotlyChart"], [data-testid="stExpander"] details, [data-baseweb="tab-list"], [data-testid="stToast"] {
+  background: var(--g-bg); border: 1px solid var(--g-brd); box-shadow: var(--g-shadow), var(--g-inset);
+  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(140%); backdrop-filter: blur(var(--g-blur)) saturate(140%);}
+
+/* panel kaca besar yang membungkus isi halaman (seperti referensi) */
+.st-key-halaman {position: relative; padding: 26px 28px 30px; margin-top: .2rem;}
+.st-key-halaman::before {content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 34px; pointer-events: none;
+  background: linear-gradient(160deg, rgba(255,255,255,.10), transparent 45%), var(--panel-bg); border: 1px solid var(--g-brd);
+  box-shadow: 0 40px 90px -40px rgba(0,0,0,.65), var(--g-inset);
+  -webkit-backdrop-filter: blur(48px) saturate(130%); backdrop-filter: blur(48px) saturate(130%);}
+
+/* ============ BAR ATAS ============ */
+.st-key-navbar {position: sticky; top: .6rem; z-index: 100; margin: 0 0 1rem 0; padding: 10px 14px 10px 10px;
+  border-radius: 999px; background: var(--g-bg-strong); overflow: hidden; animation: fadeIn .6s ease both;}
 .brand {display: flex; align-items: center; gap: 12px;}
-.brand-logo {width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 1.35rem;
-  background: linear-gradient(135deg, #06b6d4, #2563eb); box-shadow: 0 6px 18px rgba(8,145,178,.45);}
-.brand-t {font-weight: 800; letter-spacing: .07em; font-size: 1.05rem; line-height: 1.1;
-  background: linear-gradient(90deg, #06b6d4, #3b82f6); -webkit-background-clip: text; background-clip: text; color: transparent;}
-.brand-s {opacity: .65; font-size: .72rem; letter-spacing: .04em;}
+.brand-logo {width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #f5f5f4; color: #1c1917;}
+.brand-logo svg {width: 24px; height: 24px;}
+.brand-t {font-weight: 600; font-size: 1rem; line-height: 1.15; color: var(--txt);}
+.brand-s {color: var(--txt-dim); font-size: .74rem;}
 .chips {display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center;}
-.chip {display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: .78rem;
-  font-weight: 700; background: rgba(128,128,128,.13); border: 1px solid rgba(128,128,128,.28); white-space: nowrap;}
-.dot {width: 9px; height: 9px; border-radius: 50%; display: inline-block; --pc: rgba(22,163,74,.5);}
+.chip {display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px; font-size: .78rem;
+  font-weight: 700; white-space: nowrap; color: var(--txt); transition: transform .2s ease, background .2s ease;}
+.chip:hover {transform: translateY(-1px); background: var(--g-bg-strong);}
+.dot {width: 7px; height: 7px; border-radius: 50%; display: inline-block; --pc: rgba(22,163,74,.5);}
 .dot.pulse {animation: pulse 1.8s infinite;}
-.st-key-navlinks {margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(128,128,128,.22);}
-.st-key-navlinks a {border-radius: 12px !important; padding: 7px 16px !important; font-weight: 600 !important;
-  transition: transform .15s ease, background .15s ease, box-shadow .15s ease;}
-.st-key-navlinks a:hover {background: rgba(8,145,178,.16) !important; transform: translateY(-1px);}
+/* pemilih tema: pil putih untuk yang aktif, seperti tombol Light/Dark di referensi */
+.st-key-pref_tema [role="radiogroup"], .st-key-pref_tema > div {background: var(--g-bg); border-radius: 999px; padding: 3px; gap: 2px;}
+.st-key-pref_tema button[role="radio"] {border-radius: 999px !important; font-weight: 600; border: none !important;
+  background: transparent !important; color: var(--txt) !important; transition: background .3s ease, box-shadow .3s ease, transform .2s ease;}
+.st-key-pref_tema button[role="radio"]:hover {background: var(--g-bg-strong) !important;}
+.st-key-pref_tema button[aria-checked="true"] {background: #ffffff !important; box-shadow: 0 4px 14px rgba(0,0,0,.2);}
+.st-key-pref_tema button[aria-checked="true"], .st-key-pref_tema button[aria-checked="true"] * {color: #1c1917 !important;}
+.st-key-pref_tema button[aria-checked="true"] [data-testid="stIconMaterial"] {color: var(--acc) !important;}
 
-.st-key-pref_tema button[role="radio"] {border-radius: 10px !important; font-weight: 600; transition: background .15s ease;
-  background: rgba(128,128,128,.14) !important; border-color: rgba(128,128,128,.25) !important;}
-.st-key-pref_tema button[aria-checked="true"] {background: linear-gradient(135deg, #0891b2, #2563eb) !important;
-  box-shadow: 0 4px 14px rgba(37,99,235,.40); border-color: transparent !important;}
-.st-key-pref_tema button[aria-checked="true"], .st-key-pref_tema button[aria-checked="true"] * {color: #ffffff !important;}
+/* ============ RAIL MENU KIRI ============ */
+.st-key-siderail {position: fixed !important; left: 18px; top: 50%; translate: 0 -50%; z-index: 200;
+  width: 70px !important; max-height: calc(100vh - 32px); padding: 11px; gap: 7px !important; border-radius: 40px;
+  overflow: hidden; flex-wrap: nowrap !important; background: var(--rail-bg); border: 1px solid rgba(255,255,255,.18);
+  box-shadow: 0 24px 60px -20px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.2);
+  -webkit-backdrop-filter: blur(24px) saturate(140%); backdrop-filter: blur(24px) saturate(140%);
+  transition: width .55s cubic-bezier(.34,1.25,.64,1), box-shadow .35s ease, border-radius .4s ease;
+  animation: railIn .8s cubic-bezier(.2,.8,.2,1) both;}
+.st-key-siderail:hover, .st-key-siderail:focus-within {width: 230px !important; border-radius: 30px;
+  box-shadow: 0 30px 70px -20px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.25);}
+.st-key-siderail > div {width: 100% !important; min-width: 0;}
+.st-key-siderail [data-testid="stPageLink"], .st-key-siderail [data-testid="stPageLink"] > div {margin: 0 !important; width: 100%;}
+.rail-top, .rail-bot {display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 13px; white-space: nowrap; color: #fff;}
+.rail-top {border-bottom: 1px solid rgba(255,255,255,.14); margin-bottom: 3px;}
+.rail-bot {justify-content: center; padding: 0; height: 30px; opacity: .8;}
+.rail-bot i {width: 9px; height: 9px; border-right: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg);
+  transition: transform .5s cubic-bezier(.34,1.56,.64,1);}
+.st-key-siderail:hover .rail-bot i {transform: rotate(135deg);}
+.rail-burger {position: relative; width: 20px; height: 14px; flex: none;}
+.rail-burger i {position: absolute; left: 0; height: 2px; width: 100%; border-radius: 2px; background: #fff;
+  transition: transform .45s cubic-bezier(.34,1.56,.64,1), width .3s ease;}
+.rail-burger i:nth-child(1) {top: 0;} .rail-burger i:nth-child(2) {top: 6px; width: 70%;} .rail-burger i:nth-child(3) {top: 12px;}
+.st-key-siderail:hover .rail-burger i:nth-child(1) {width: 60%; transform: translate(-1px, 3px) rotate(-40deg);}
+.st-key-siderail:hover .rail-burger i:nth-child(2) {width: 100%;}
+.st-key-siderail:hover .rail-burger i:nth-child(3) {width: 60%; transform: translate(-1px, -3px) rotate(40deg);}
+.rail-name {font-weight: 700; letter-spacing: .16em; font-size: .74rem; opacity: 0; transform: translateX(-12px);
+  transition: opacity .25s ease, transform .4s cubic-bezier(.2,.8,.2,1);}
+.st-key-siderail:hover .rail-name, .st-key-siderail:focus-within .rail-name {opacity: .85; transform: none; transition-delay: .05s;}
+.st-key-siderail a {position: relative; overflow: hidden; display: flex !important; align-items: center; gap: 14px;
+  height: 46px; padding: 0 12px !important; border-radius: 999px !important; white-space: nowrap; border: 1px solid transparent;
+  color: #fff !important; transition: background .25s ease, box-shadow .25s ease, transform .3s cubic-bezier(.2,.8,.2,1);}
+.st-key-siderail a, .st-key-siderail a * {color: #fff !important;}
+.st-key-siderail a:hover {background: rgba(255,255,255,.16) !important; transform: translateX(3px);}
+.st-key-siderail a [data-testid="stIconMaterial"] {font-size: 21px !important; flex: none;
+  transition: transform .45s cubic-bezier(.34,1.56,.64,1), color .25s ease;}
+.st-key-siderail a p {margin: 0 !important; font-weight: 600; opacity: 0; transform: translateX(-14px);
+  transition: opacity .2s ease, transform .4s cubic-bezier(.2,.8,.2,1);}
+.st-key-siderail:hover a p, .st-key-siderail:focus-within a p {opacity: 1; transform: none;}
+.st-key-siderail:hover > div:nth-child(2) a p {transition-delay: .06s;} .st-key-siderail:hover > div:nth-child(3) a p {transition-delay: .10s;}
+.st-key-siderail:hover > div:nth-child(4) a p {transition-delay: .14s;} .st-key-siderail:hover > div:nth-child(5) a p {transition-delay: .18s;}
+.st-key-siderail:hover > div:nth-child(6) a p {transition-delay: .22s;} .st-key-siderail:hover > div:nth-child(7) a p {transition-delay: .26s;}
+/* animasi klik: mengecil + riak tipis menyebar dari tengah */
+.st-key-siderail a::after {content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, rgba(255,255,255,.35) 10%, transparent 10.5%) center / 1500% 1500% no-repeat;
+  transition: background-size .7s ease, opacity 1s ease;}
+.st-key-siderail a:active::after {background-size: 0% 0%; opacity: 1; transition: 0s;}
+.st-key-siderail a:active {transform: scale(.95) !important; transition-duration: .08s;}
+@media (min-width: 641px) {.block-container {padding-left: 112px !important;}}
+@media (max-width: 640px) {
+  .st-key-siderail, .st-key-siderail:hover {top: auto; bottom: 12px; left: 50%; translate: -50% 0; width: auto !important;
+    max-width: calc(100vw - 24px); flex-direction: row !important; padding: 7px; border-radius: 999px; animation-name: dockIn;}
+  .st-key-siderail > div {width: auto !important;}
+  .st-key-siderail > div:first-child, .st-key-siderail > div:last-child {display: none;}
+  .st-key-siderail a {height: 44px; padding: 0 11px !important;} .st-key-siderail a p {display: none;}
+  .st-key-siderail a:hover {transform: translateY(-3px);}
+  .block-container {padding-bottom: 6.5rem !important;}
+  .st-key-halaman {padding: 16px 14px 20px;} .st-key-halaman::before {border-radius: 24px;}
+  .st-key-navbar {border-radius: 26px;}
+  [data-testid="stToastContainer"] {bottom: 5.5rem !important;}
+}
 
-.judul {font-size: 2.1rem !important; font-weight: 800; letter-spacing: .02em; margin: .2rem 0 0 0; line-height: 1.25;
-  background: linear-gradient(90deg, #06b6d4, #3b82f6 60%, #8b5cf6); -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent; color: transparent;}
-.sub {opacity: .7; margin: .15rem 0 .9rem 0;}
+/* ============ JUDUL ============ */
+.judul {font-size: 2rem !important; font-weight: 700; letter-spacing: -.025em; margin: 0; line-height: 1.2; color: var(--txt);
+  animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both;}
+.sub {color: var(--txt-dim); margin: .15rem 0 .9rem 0; animation: fadeUp .7s .12s cubic-bezier(.2,.8,.2,1) both;}
+.stMain h3 {font-weight: 700 !important; letter-spacing: -.01em;}
 
+/* ============ GRID & KARTU ============ */
 .grid {display: grid; gap: 14px; align-items: stretch;}
 .grid4 {grid-template-columns: repeat(4, minmax(0, 1fr));}
 .grid3 {grid-template-columns: repeat(3, minmax(0, 1fr));}
 .grid2 {grid-template-columns: repeat(2, minmax(0, 1fr));}
 @media (max-width: 1000px) {.grid4 {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 @media (max-width: 640px) {.grid4, .grid3, .grid2 {grid-template-columns: 1fr;} .brand-s {display: none;}}
-.kartu {background: rgba(128,128,128,.10); border: 1px solid rgba(128,128,128,.26); border-top: 3px solid var(--ak, rgba(128,128,128,.4));
-  border-radius: 16px; padding: 16px 18px; transition: transform .15s ease, box-shadow .15s ease;}
-.kartu:hover {transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.14);}
-.k-judul {opacity: .7; font-size: .78rem; text-transform: uppercase; letter-spacing: .07em;}
-.k-nilai {font-size: 2.1rem; font-weight: 800; line-height: 1.15; margin: 4px 0;}
-.k-sub {opacity: .7; font-size: .84rem;}
-.bar {background: rgba(128,128,128,.25); border-radius: 8px; height: 10px; margin: 8px 0 4px 0; overflow: hidden;}
-.bar > div {height: 100%; border-radius: 8px;}
-.badge {display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 700; font-size: .78rem; border: 1px solid;}
-.ind {background: rgba(128,128,128,.10); border: 1px solid rgba(128,128,128,.26); border-radius: 14px; padding: 13px 15px;}
-.ind-l {opacity: .7; font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 7px;}
-.hero {border-radius: 20px; padding: 20px 26px; border: 1px solid; margin-bottom: 14px; --pc: rgba(220,38,38,.5);}
-.hero.alarm {animation: pulse 1.6s infinite;}
-.hdot {display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .45em; vertical-align: -.02em;}
-.hero-t {font-size: 2rem; font-weight: 800; letter-spacing: .03em; line-height: 1.2;}
-.hero-s {opacity: .85; margin-top: 3px;}
-.footer {opacity: .55; text-align: center; font-size: .8rem; margin-top: 2rem;}
+.grid > * {animation: fadeUp .65s cubic-bezier(.2,.8,.2,1) both;}
+.grid > *:nth-child(2) {animation-delay: .07s;} .grid > *:nth-child(3) {animation-delay: .14s;} .grid > *:nth-child(4) {animation-delay: .21s;}
+.kartu {--ak: rgba(128,128,128,.4); position: relative; overflow: hidden; border-radius: 24px; padding: 16px 18px;
+  transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease, background .35s ease;}
+.kartu:hover {transform: translateY(-2px); background: var(--g-bg-strong);}
+.k-head {display: flex; align-items: center; gap: 10px; margin-bottom: 6px;}
+.k-judul {color: var(--txt-dim); font-size: .78rem; font-weight: 500;}
+.k-nilai {font-size: 2rem; font-weight: 600; line-height: 1.15; margin: 4px 0; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  transition: color .5s ease;}
+.k-sub {color: var(--txt-dim); font-size: .84rem;}
+.bar {background: var(--g-bg-strong); border-radius: 999px; height: 6px; margin: 10px 0 6px 0; overflow: hidden;}
+.bar > div {--bw: #f97316; position: relative; height: 100%; border-radius: 999px; transform-origin: left;
+  background: var(--bw);
+  transition: width .9s cubic-bezier(.2,.8,.2,1), background .5s ease; animation: grow 1s .25s cubic-bezier(.2,.8,.2,1) both;}
+.badge {display: inline-block; padding: 2px 10px; border-radius: 6px; font-weight: 600; font-size: .74rem; letter-spacing: .02em;
+  border: 0 !important;}
+.ind {border-radius: 20px; padding: 13px 15px; transition: transform .3s cubic-bezier(.2,.8,.2,1), background .3s ease;}
+.ind:hover {transform: translateY(-3px); background: var(--g-bg-strong);}
+.ind-l {color: var(--txt-dim); font-size: .76rem; font-weight: 600; margin-bottom: 7px;}
+
+/* ============ HERO STATUS ============ */
+.hero {--hw: #64748b; --pc: rgba(220,38,38,.5); position: relative; border-radius: 20px; padding: 18px 22px 18px 24px; margin-bottom: 14px;
+  border-left: 4px solid var(--hw) !important; animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both; transition: border-color .6s ease;}
+.hero.alarm {animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both, pulse 1.6s infinite;}
+.hdot {--rc: color-mix(in srgb, var(--hw) 70%, transparent); display: inline-block; border-radius: 50%;
+  margin-right: .5em; vertical-align: .05em; width: .55em; height: .55em;}
+.hero.alarm .hdot {animation: ripple 1.6s ease-out infinite;}
+.hero-t {font-size: 1.45rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.25;}
+.hero-s {color: var(--txt-dim); margin-top: 2px;}
+
+/* ============ LOG PERUBAHAN STATUS ============ */
+.log-list {display: flex; flex-direction: column; gap: 8px;}
+.log-item {--lw: #64748b; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 999px;
+  animation: fadeUp .55s cubic-bezier(.2,.8,.2,1) both; transition: transform .25s ease, background .25s ease;}
+.log-item:hover {transform: translateX(4px); background: var(--g-bg-strong);}
+.log-item:nth-child(2) {animation-delay: .06s;} .log-item:nth-child(3) {animation-delay: .12s;}
+.log-item:nth-child(4) {animation-delay: .18s;} .log-item:nth-child(5) {animation-delay: .24s;}
+.log-dot {width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--lw); box-shadow: 0 0 0 4px color-mix(in srgb, var(--lw) 25%, transparent);}
+.log-t {font-weight: 700;} .log-w {color: var(--txt-dim); font-size: .84rem; margin-left: auto; white-space: nowrap;}
+
+/* ============ KOMPONEN STREAMLIT ============ */
+[data-testid="stPlotlyChart"] {border-radius: 24px; overflow: hidden; animation: fadeUp .7s .1s cubic-bezier(.2,.8,.2,1) both;
+  transition: box-shadow .3s ease, background .3s ease;}
+[data-testid="stPlotlyChart"]:hover {background: var(--g-bg-strong);}
+[data-testid="stPlotlyChart"] .modebar {background: transparent !important;}
+[data-testid="stDataFrame"] {border-radius: 16px; overflow: hidden; border: 1px solid var(--g-brd); box-shadow: var(--g-shadow);
+  animation: fadeUp .6s cubic-bezier(.2,.8,.2,1) both;}
+[data-testid="stExpander"] details {border-radius: 20px !important; overflow: hidden; transition: background .3s ease;}
+[data-testid="stExpander"] details:hover {background: var(--g-bg-strong);}
+[data-testid="stExpander"] {animation: fadeUp .6s cubic-bezier(.2,.8,.2,1) both;}
+[data-testid="stExpander"] details[open] > div {animation: fadeIn .35s ease both;}
+[data-baseweb="tab-list"] {gap: 4px; padding: 5px; border-radius: 999px; width: fit-content; max-width: 100%;}
+[data-baseweb="tab-list"] button[role="tab"] {border-radius: 999px; padding: 6px 16px !important; transition: background .25s ease;}
+[data-baseweb="tab-list"] button[role="tab"]:hover {background: var(--g-bg-strong);}
+[data-baseweb="tab-list"] button[aria-selected="true"] {background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.18);}
+[data-baseweb="tab-list"] button[aria-selected="true"] * {color: #1c1917 !important;}
+[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {display: none;}
+[data-baseweb="tab-panel"] {animation: fadeIn .4s ease both;}
+[data-testid="stAlert"] > div {border-radius: 18px; -webkit-backdrop-filter: blur(var(--g-blur)); backdrop-filter: blur(var(--g-blur));
+  border: 1px solid var(--g-brd);}
+[data-testid="stAlert"] {animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both;}
+[data-baseweb="select"] > div, [data-baseweb="input"] {background: var(--g-bg) !important; border-color: var(--g-brd) !important;
+  border-radius: 14px !important; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);}
+[data-testid^="stBaseButton-secondary"] {background: var(--g-bg) !important; border: 1px solid var(--g-brd) !important; border-radius: 999px !important;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease, background .2s ease !important;}
+[data-testid^="stBaseButton-secondary"]:hover {transform: translateY(-2px); background: var(--g-bg-strong) !important;
+  box-shadow: 0 10px 24px -10px rgba(249,115,22,.6);}
+[data-testid^="stBaseButton-secondary"]:active {transform: scale(.96);}
+[data-testid="stToast"] {border-radius: 20px !important; background: var(--g-bg-strong) !important;}
+.footer {color: var(--txt); opacity: .75; text-align: center; font-size: .8rem; margin: 2rem auto 0; width: fit-content; padding: 7px 18px;
+  border-radius: 999px; animation: fadeIn 1s .4s ease both;}
+::-webkit-scrollbar {width: 10px; height: 10px;}
+::-webkit-scrollbar-thumb {background: rgba(255,255,255,.35); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box;}
+::-webkit-scrollbar-track {background: transparent;}
+
+@media (max-width: 640px) {:root {--g-blur: 10px !important;}}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;}
+}
 </style>
 """
+
+_TOKEN = {
+    # kaca berasap untuk tema gelap
+    "dark": ("--g-bg: rgba(255,255,255,.10); --g-bg-strong: rgba(255,255,255,.17); --g-brd: rgba(255,255,255,.18);"
+             "--g-shadow: 0 14px 40px -16px rgba(0,0,0,.6); --g-inset: inset 0 1px 0 rgba(255,255,255,.18); --g-blur: 22px;"
+             "--panel-bg: rgba(24,28,34,.50); --rail-bg: rgba(12,14,18,.45); --haze: rgba(8,10,14,.18);"
+             "--txt: #f5f5f4; --txt-dim: rgba(245,245,244,.66); --acc: #f97316;"),
+    # kaca putih susu ala referensi untuk tema terang
+    "light": ("--g-bg: rgba(255,255,255,.46); --g-bg-strong: rgba(255,255,255,.68); --g-brd: rgba(255,255,255,.62);"
+              "--g-shadow: 0 14px 36px -18px rgba(30,25,20,.4); --g-inset: inset 0 1px 0 rgba(255,255,255,.9); --g-blur: 22px;"
+              "--panel-bg: rgba(244,240,234,.62); --rail-bg: rgba(48,44,40,.40); --haze: rgba(255,255,255,.04);"
+              "--txt: #1c1917; --txt-dim: rgba(28,25,23,.62); --acc: #f97316;"),
+}
+
+_TANPA_ANIMASI = ("*, *::before, *::after {animation: none !important; transition: none !important;}"
+                  ".hero.alarm {animation: pulse 1.6s infinite !important;} .dot.pulse {animation: pulse 1.8s infinite !important;}"
+                  "")
 
 
 def _tema_dasar() -> str | None:
@@ -97,6 +290,105 @@ def _tema_dasar() -> str | None:
         return t if t in ("light", "dark") else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def css_kaca() -> str:
+    """Token warna efek kaca, mengikuti tema DASAR Streamlit (sebelum filter invert diterapkan).
+
+    Bila tema dasar belum diketahui, dipakai media query prefers-color-scheme.
+    Juga mematikan animasi bila preferensi 'Animasi & efek gerak' dimatikan.
+    """
+    dasar = _tema_dasar()
+    if dasar:
+        token = f":root {{{_TOKEN[dasar]}}}"
+    else:
+        token = (f":root {{{_TOKEN['dark']}}}"
+                 f"@media (prefers-color-scheme: light) {{:root {{{_TOKEN['light']}}}}}")
+    extra = "" if st.session_state.get("pref_anim", True) else _TANPA_ANIMASI
+    return f"<style>{token}{extra}</style>"
+
+
+def _bintang(rng: random.Random, n: int, y_maks: float) -> str:
+    out = []
+    for _ in range(n):
+        x, y = rng.uniform(0, 1600), rng.uniform(0, y_maks) ** 1.15 / y_maks ** .15
+        r = rng.choice((.6, .7, .8, .9, 1.0, 1.2, 1.5))
+        out.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{r}" fill="#fff" opacity="{rng.uniform(.45, 1):.2f}"/>')
+    return "".join(out)
+
+
+def _punggung(rng: random.Random, y: float, amp: float, kasar: float, langkah: int = 8) -> str:
+    """Siluet punggung gunung dengan midpoint displacement (lebih alami daripada poligon buatan tangan)."""
+    n = 2 ** langkah
+    h = [0.0] * (n + 1)
+    h[0], h[n] = rng.uniform(-.3, .3) * amp, rng.uniform(-.3, .3) * amp
+    jarak, a = n, amp
+    while jarak > 1:
+        for i in range(jarak // 2, n, jarak):
+            h[i] = (h[i - jarak // 2] + h[i + jarak // 2]) / 2 + rng.uniform(-a, a)
+        jarak //= 2
+        a *= kasar
+    titik = " ".join(f"L{i * 1600 / n:.0f} {y - abs(v) * (1.0 if v > 0 else .35):.0f}" for i, v in enumerate(h))
+    return f"M0 1000 {titik} L1600 1000 Z"
+
+
+def _svg(isi: str, defs: str = "") -> str:
+    return (f'<svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">'
+            f'<defs>{defs}</defs>{isi}</svg>')
+
+
+@functools.lru_cache(maxsize=1)
+def latar_html() -> str:
+    """Latar animasi: langit malam berkabut, bintang berkelip, orbit, planet gelap, pegunungan bersalju, dan laut.
+
+    Dibuat sebagai beberapa lapisan SVG yang ditumpuk agar bagian yang beranimasi (bintang, orbit) terpisah dari
+    bagian statis. Semua dalam satu baris tanpa baris kosong agar tidak dipotong parser Markdown.
+    """
+    rng = random.Random(7)
+    lapis_bintang = "".join(f'<div class="lg-l s{i}">{_svg(_bintang(rng, 70, 760))}</div>' for i in (1, 2, 3))
+    cx, cy = 800, 380
+    orbit_belakang = "".join(
+        f'<ellipse class="lg-orbit o{k}" cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="none" stroke="#fff" '
+        f'stroke-opacity="{op}" stroke-width="{w}" stroke-linecap="round" transform="rotate({rot} {cx} {cy})"/>'
+        for k, rx, ry, rot, op, w in ((1, 980, 210, -11, .55, 1.6), (2, 1250, 330, -15, .35, 1.2), (3, 760, 120, -7, .3, 1.1)))
+    cincin = (f'<circle class="lg-ring" cx="{cx}" cy="{cy}" r="250" fill="none" stroke="#fff" stroke-opacity=".75" '
+              f'stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0.1 9"/>'
+              f'<circle class="lg-ring r2" cx="{cx}" cy="{cy}" r="292" fill="none" stroke="#fff" stroke-opacity=".4" '
+              f'stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 16"/>')
+    defs_planet = (f'<clipPath id="lgC"><circle cx="{cx}" cy="{cy}" r="170"/></clipPath>'
+                   '<radialGradient id="lgP" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#1e2836"/>'
+                   '<stop offset=".65" stop-color="#0b0f16"/><stop offset="1" stop-color="#04060a"/></radialGradient>'
+                   '<radialGradient id="lgG"><stop offset=".55" stop-color="#e6eef5" stop-opacity=".0"/>'
+                   '<stop offset=".62" stop-color="#e6eef5" stop-opacity=".18"/><stop offset="1" stop-color="#e6eef5" stop-opacity="0"/></radialGradient>'
+                   '<linearGradient id="lgR1" x1="0" y1="0" x2="0" gradientUnits="userSpaceOnUse" y2="900">'
+                   '<stop offset=".42" stop-color="#9aa6b1"/><stop offset=".62" stop-color="#56616c"/><stop offset="1" stop-color="#3a434c"/></linearGradient>'
+                   '<linearGradient id="lgR2" x1="0" y1="0" x2="0" gradientUnits="userSpaceOnUse" y2="950">'
+                   '<stop offset=".5" stop-color="#5b6670"/><stop offset=".7" stop-color="#2a3139"/><stop offset="1" stop-color="#1b2026"/></linearGradient>'
+                   '<linearGradient id="lgR3" x1="0" y1="0" x2="0" gradientUnits="userSpaceOnUse" y2="1000">'
+                   '<stop offset=".62" stop-color="#262c33"/><stop offset=".85" stop-color="#101318"/></linearGradient>'
+                   '<linearGradient id="lgF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aab5bf" stop-opacity="0"/>'
+                   '<stop offset=".55" stop-color="#aab5bf" stop-opacity=".28"/><stop offset="1" stop-color="#aab5bf" stop-opacity="0"/></linearGradient>'
+                   '<linearGradient id="lgS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a444f"/>'
+                   '<stop offset=".35" stop-color="#1a1f26"/><stop offset="1" stop-color="#07090c"/></linearGradient>')
+    bintik = "".join(f'<circle cx="{cx + rng.uniform(-150, 150):.0f}" cy="{cy + rng.uniform(-150, 150):.0f}" r="{rng.choice((.6, .8, 1))}" '
+                     f'fill="#fff" opacity="{rng.uniform(.2, .6):.2f}"/>' for _ in range(28))
+    planet = (f'<g class="lg-planet"><circle cx="{cx}" cy="{cy}" r="240" fill="url(#lgG)"/>'
+              f'<circle cx="{cx}" cy="{cy}" r="172" fill="url(#lgP)"/>'
+              f'<g clip-path="url(#lgC)">{bintik}</g>'
+              f'<circle cx="{cx}" cy="{cy}" r="172" fill="none" stroke="#cfd9e3" stroke-opacity=".10" stroke-width="2"/></g>')
+    orbit_depan = (f'<path class="lg-orbit" d="M -100 640 Q {cx} 330 1700 300" fill="none" stroke="#fff" stroke-opacity=".6" '
+                   'stroke-width="1.6" stroke-linecap="round"/>')
+    gunung = "".join(
+        f'<path d="{_punggung(rng, y, amp, kasar)}" fill="url(#lgR{k})"/>'
+        + (f'<rect x="0" y="{y - 40}" width="1600" height="160" fill="url(#lgF)"/>' if k < 3 else "")
+        for k, y, amp, kasar in ((1, 700, 300, .6), (2, 790, 330, .62), (3, 845, 110, .55)))
+    laut = ('<rect x="0" y="840" width="1600" height="160" fill="url(#lgS)"/>'
+            # pantulan cahaya planet di air, bergeser pelan
+            f'<g class="lg-ombak"><ellipse cx="{cx}" cy="880" rx="260" ry="10" fill="#dfe7ee" opacity=".10"/>'
+            f'<ellipse cx="{cx + 40}" cy="912" rx="170" ry="6" fill="#dfe7ee" opacity=".07"/></g>')
+    return ('<div class="langit" aria-hidden="true">' + lapis_bintang
+            + _svg(orbit_belakang + cincin) + _svg(planet + orbit_depan + gunung + laut, defs_planet)
+            + '</div>')
 
 
 def css_tema() -> str:
@@ -117,6 +409,7 @@ def css_tema() -> str:
         latar_app, latar_body = "#080a0e", "#f3f5f9"
     return (f"<style>html, body {{background: {latar_body} !important;}}"
             f".stApp {{filter: {filt}; background: {latar_app} !important;}}"
+            f".langit {{filter: {filt};}}"   # dibalik lagi supaya latar tetap seperti aslinya
             f"div[role='tooltip'], [data-testid='stSelectboxVirtualDropdown'], [data-testid='stToast'] {{filter: {filt};}}</style>")
 
 
@@ -163,9 +456,10 @@ def badge(teks: str, tone: str) -> str:
 def kartu(judul, nilai, sub="", warna="inherit", bar=None, aksen=None) -> str:
     b = ""
     if bar is not None:
-        b = f'<div class="bar"><div style="width:{max(0, min(100, bar))}%;background:{warna}"></div></div>'
+        b = f'<div class="bar"><div style="width:{max(0, min(100, bar))}%;--bw:{warna}"></div></div>'
     ak = aksen or (warna if warna != "inherit" else "rgba(128,128,128,.4)")
-    return (f'<div class="kartu" style="--ak:{ak}"><div class="k-judul">{esc(judul)}</div>'
+    ik = ""   # ikon dihapus: emoji membuat tampilan terkesan template
+    return (f'<div class="kartu" style="--ak:{ak}"><div class="k-head">{ik}<div class="k-judul">{esc(judul)}</div></div>'
             f'<div class="k-nilai" style="color:{warna}">{esc(nilai)}</div>{b}<div class="k-sub">{sub}</div></div>')
 
 
@@ -209,12 +503,14 @@ def _chip(teks: str, tone: str, pulse: bool = False) -> str:
             f'{esc(teks)}</span>')
 
 
-def render_navbar(halaman: list, store: DataStore, aktif: int = 0) -> None:
-    """Bar navigasi atas: merek, status ringkas langsung, pemilih tema, tombol live, dan menu halaman."""
+def render_navbar(store: DataStore) -> None:
+    """Bar atas: merek, status ringkas langsung, pemilih tema, dan tombol live. Menu ada di rail kiri."""
     with st.container(key="navbar"):
         c1, c2, c3, c4 = st.columns([3.1, 4.2, 3.3, 1.1], vertical_alignment="center", gap="small")
-        c1.markdown('<div class="brand"><div class="brand-logo">🛰️</div><div>'
-                    '<div class="brand-t">SMART AIR SENTINEL</div>'
+        c1.markdown('<div class="brand"><div class="brand-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                    'stroke-width="1.6"><circle cx="12" cy="12" r="5.2" fill="currentColor" stroke="none"/>'
+                    '<ellipse cx="12" cy="12" rx="10.5" ry="3.6" transform="rotate(-18 12 12)"/></svg></div><div>'
+                    '<div class="brand-t">Smart Air Sentinel</div>'
                     '<div class="brand-s">Real-Time Air Quality Monitoring</div></div></div>', unsafe_allow_html=True)
 
         def _chips() -> None:
@@ -237,13 +533,34 @@ def render_navbar(halaman: list, store: DataStore, aktif: int = 0) -> None:
             st.segmented_control("Tema", TEMA_OPSI, key="pref_tema", required=True, label_visibility="collapsed")
         with c4:
             st.toggle("Live", key="live", help="Matikan untuk menjeda semua tampilan.")
-        st.markdown(f'<style>.st-key-navlinks > div:nth-child({aktif + 1}) a {{background: linear-gradient(135deg,#0891b2,#2563eb) '
-                    '!important; box-shadow: 0 6px 18px rgba(37,99,235,.40);}'
-                    f'.st-key-navlinks > div:nth-child({aktif + 1}) a, .st-key-navlinks > div:nth-child({aktif + 1}) a * '
-                    '{color: #ffffff !important;}</style>', unsafe_allow_html=True)
-        with st.container(key="navlinks", horizontal=True, gap="small"):
-            for p in halaman:
-                st.page_link(p)
+
+
+def render_siderail(halaman: list, aktif: int = 0) -> None:
+    """Menu vertikal di kiri (dock bawah di ponsel). Melebar dengan animasi slide saat disorot kursor.
+
+    Nama keyframes diberi akhiran indeks halaman aktif. Saat pindah halaman nama animasinya berubah,
+    sehingga browser memutar ulang animasi masuk halaman + "pop" item aktif. Saat refresh data
+    (fragment) halaman tidak berubah, jadi animasinya tidak terulang.
+    """
+    n = aktif
+    sel = f".st-key-siderail > div:nth-child({aktif + 2}) a"   # anak ke-1 = kepala rail
+    gaya = (
+        f"@keyframes navPop{n} {{0% {{transform: scale(.55);}} 55% {{transform: scale(1.1);}} 100% {{transform: none;}}}}"
+        f"@keyframes pageIn{n} {{from {{opacity: 0; transform: translateY(22px);}} to {{opacity: 1; transform: none;}}}}"
+        f"{sel} {{background: #ffffff !important; border-color: #fff;"
+        " box-shadow: 0 6px 16px -6px rgba(0,0,0,.45);"
+        f" animation: navPop{n} .6s cubic-bezier(.34,1.56,.64,1) both;}}"
+        f"{sel}:hover {{background: #ffffff !important;}}"
+        f"{sel}, {sel} * {{color: #1c1917 !important;}}"
+        f"{sel} [data-testid='stIconMaterial'] {{color: #f97316 !important;}}"
+        f".st-key-halaman {{animation: pageIn{n} .6s cubic-bezier(.2,.8,.2,1) both;}}"
+    )
+    with st.container(key="siderail"):
+        st.markdown(f'<style>{gaya}</style><div class="rail-top"><span class="rail-burger"><i></i><i></i><i></i></span>'
+                    '<span class="rail-name">MENU</span></div>', unsafe_allow_html=True)
+        for p in halaman:
+            st.page_link(p)
+        st.markdown('<div class="rail-bot"><i></i></div>', unsafe_allow_html=True)
 
 
 def render_waktu(s: dict) -> None:
@@ -276,8 +593,8 @@ def render_hero(s: dict) -> None:
             sub = "(Data terakhir, bukan kondisi saat ini) " + sub
         else:
             alarm = r["status"] == "BAHAYA"
-    st.markdown(f'<div class="hero{" alarm" if alarm else ""}" style="background:linear-gradient(135deg,{w}33,{w}0d);'
-                f'border-color:{w}88"><div class="hero-t" style="color:{w}"><span class="hdot" style="background:{w}"></span>{esc(judul)}</div>'
+    st.markdown(f'<div class="hero{" alarm" if alarm else ""}" style="--hw:{w}">'
+                f'<div class="hero-t" style="color:{w}"><span class="hdot" style="background:{w}"></span>{esc(judul)}</div>'
                 f'<div class="hero-s">{esc(sub)}</div></div>', unsafe_allow_html=True)
 
 
@@ -295,7 +612,7 @@ def render_metrik(s: dict) -> None:
     grid([
         kartu("Kadar Asap", f"{r['asap']:g}%", f"Kategori: {kategori}{adc}", WARNA_STATUS[r["status_hitung"]], bar=r["asap"]),
         kartu("Suhu", angka(r["suhu"], 1, " °C"), "" if r["suhu"] is not None else "Pembacaan DHT22 gagal / tidak valid",
-              aksen="#ea580c"),
+              aksen="#f43f5e"),
         kartu("Kelembapan", angka(r["lembab"], 0, "% RH"), "" if r["lembab"] is not None else "Pembacaan DHT22 gagal / tidak valid",
               aksen="#2563eb"),
         kartu("Status Udara", r["status"], "Status dari ESP32", WARNA_STATUS[r["status"]]),
