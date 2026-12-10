@@ -577,7 +577,7 @@ def _chip(teks: str, tone: str, pulse: bool = False) -> str:
             f'{esc(teks)}</span>')
 
 
-def render_navbar(store: DataStore) -> None:
+def render_navbar(store: HardwareStore) -> None:
     """Bar atas: merek, status ringkas langsung, pemilih tema, dan tombol live. Menu ada di rail kiri."""
     with st.container(key="navbar"):
         c1, c2, c3, c4 = st.columns([3.1, 4.2, 3.3, 1.1], vertical_alignment="center", gap="small")
