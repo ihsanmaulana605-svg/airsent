@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import html
+import math
 import random
 
 import pandas as pd
@@ -25,7 +26,7 @@ PREF_BAWAAN = {
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
 /* ============ DASAR ============ */
 header[data-testid="stHeader"] {background: transparent !important; pointer-events: none;}
 header[data-testid="stHeader"] [data-testid="stToolbar"], header[data-testid="stHeader"] [data-testid="stStatusWidget"] {pointer-events: auto;}
@@ -34,8 +35,12 @@ header[data-testid="stHeader"] [data-testid="stToolbar"], header[data-testid="st
 [data-testid="stToastContainer"] {top: auto !important; bottom: 1.2rem !important; right: 1.2rem !important;}
 html body .stApp {background: #0d1116; isolation: isolate;}
 [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {background: transparent !important;}
-.stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp button, .stApp input,
-.brand-t, .judul, .k-nilai, .hero-t {font-family: 'Plus Jakarta Sans', 'Source Sans Pro', system-ui, sans-serif;}
+/* Streamlit meredupkan elemen selama rerun/refresh fragment -> terlihat berkedip tiap detik. Dimatikan. */
+[data-stale="true"], .stale-element, [data-testid="stElementContainer"][data-stale="true"] {opacity: 1 !important; transition: none !important;}
+/* satu keluarga huruf untuk seluruh aplikasi (ikon Material dikecualikan agar tidak rusak) */
+.stApp, .stApp *:not([data-testid="stIconMaterial"]):not([class*="material-symbols"]):not(code):not(pre) {
+  font-family: 'Outfit', 'Source Sans Pro', system-ui, sans-serif !important;}
+.stApp {letter-spacing: .005em;}
 
 /* ============ LATAR: LANGIT MALAM, PLANET, ORBIT, PEGUNUNGAN ============ */
 .langit {position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
@@ -48,16 +53,16 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 .langit > div, .langit > svg {position: absolute; inset: 0; width: 100%; height: 100%;}
 .langit svg {display: block;}
 .lg-l {will-change: opacity;}
-.lg-l.s1 {animation: twinkle 4.2s ease-in-out infinite;}
-.lg-l.s2 {animation: twinkle 5.6s 1.4s ease-in-out infinite;}
-.lg-l.s3 {animation: twinkle 3.4s .7s ease-in-out infinite;}
+.lg-l.s1 {animation: twinkle 7s ease-in-out infinite;}
+.lg-l.s2 {animation: twinkle 9s 2s ease-in-out infinite;}
+.lg-l.s3 {animation: twinkle 11s 4s ease-in-out infinite;}
 .lg-ring {transform-origin: 800px 380px; animation: putar 140s linear infinite;}
 .lg-ring.r2 {animation-duration: 210s; animation-direction: reverse;}
 .lg-orbit {stroke-dasharray: 2 5; animation: alir 30s linear infinite;}
 .lg-orbit.o2 {animation-duration: 46s; animation-direction: reverse;}
 .lg-orbit.o3 {animation-duration: 62s;}
 .lg-ombak {animation: ombak 9s ease-in-out infinite alternate;}
-@keyframes twinkle {0%, 100% {opacity: 1;} 50% {opacity: .25;}}
+@keyframes twinkle {0%, 100% {opacity: 1;} 50% {opacity: .6;}}
 @keyframes putar {to {transform: rotate(360deg);}}
 @keyframes alir {to {stroke-dashoffset: -280;}}
 @keyframes ombak {from {transform: translateX(-14px);} to {transform: translateX(14px);}}
@@ -83,12 +88,18 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 .st-key-halaman::before {content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 34px; pointer-events: none;
   background: linear-gradient(160deg, rgba(255,255,255,.10), transparent 45%), var(--panel-bg); border: 1px solid var(--g-brd);
   box-shadow: 0 40px 90px -40px rgba(0,0,0,.65), var(--g-inset);
-  -webkit-backdrop-filter: blur(48px) saturate(130%); backdrop-filter: blur(48px) saturate(130%);}
+  -webkit-backdrop-filter: blur(14px) saturate(120%); backdrop-filter: blur(14px) saturate(120%);}
 
 /* ============ BAR ATAS ============ */
 .st-key-navbar {position: sticky; top: .6rem; z-index: 100; margin: 0 0 1rem 0; padding: 10px 14px 10px 10px;
   border-radius: 999px; background: var(--g-bg-strong); overflow: hidden; animation: fadeIn .6s ease both;}
 .brand {display: flex; align-items: center; gap: 12px;}
+/* rapikan perataan vertikal/horizontal isi bar atas */
+.st-key-navbar [data-testid="stMarkdownContainer"], .st-key-navbar [data-testid="stMarkdownContainer"] p {margin: 0 !important;}
+.st-key-navbar [data-testid="stColumn"] > div, .st-key-navbar [data-testid="stColumn"] [data-testid="stVerticalBlock"] {justify-content: center;}
+.st-key-navbar [data-testid="stHorizontalBlock"] {align-items: center !important;}
+.st-key-pref_tema, .st-key-pref_tema > div {display: flex !important; justify-content: flex-end;}
+.st-key-live, .st-key-live > div, .st-key-live label {display: flex !important; justify-content: center; align-items: center; margin: 0 !important;}
 .brand-logo {width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #f5f5f4; color: #1c1917;}
 .brand-logo svg {width: 24px; height: 24px;}
 .brand-t {font-weight: 600; font-size: 1rem; line-height: 1.15; color: var(--txt);}
@@ -136,6 +147,7 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 .rail-name {font-weight: 700; letter-spacing: .16em; font-size: .74rem; opacity: 0; transform: translateX(-12px);
   transition: opacity .25s ease, transform .4s cubic-bezier(.2,.8,.2,1);}
 .st-key-siderail:hover .rail-name, .st-key-siderail:focus-within .rail-name {opacity: .85; transform: none; transition-delay: .05s;}
+.st-key-siderail [data-testid="stPageLink"] a {width: 100% !important; max-width: none !important; justify-content: flex-start;}
 .st-key-siderail a {position: relative; overflow: hidden; display: flex !important; align-items: center; gap: 14px;
   height: 46px; padding: 0 12px !important; border-radius: 999px !important; white-space: nowrap; border: 1px solid transparent;
   color: #fff !important; transition: background .25s ease, box-shadow .25s ease, transform .3s cubic-bezier(.2,.8,.2,1);}
@@ -155,7 +167,8 @@ html body .stApp {background: #0d1116; isolation: isolate;}
   transition: background-size .7s ease, opacity 1s ease;}
 .st-key-siderail a:active::after {background-size: 0% 0%; opacity: 1; transition: 0s;}
 .st-key-siderail a:active {transform: scale(.95) !important; transition-duration: .08s;}
-@media (min-width: 641px) {.block-container {padding-left: 112px !important;}}
+@media (min-width: 641px) {.block-container {padding-left: 112px !important; padding-right: 112px !important;}}
+@media (min-width: 1700px) {.block-container {padding-left: 1rem !important; padding-right: 1rem !important;}}
 @media (max-width: 640px) {
   .st-key-siderail, .st-key-siderail:hover {top: auto; bottom: 12px; left: 50%; translate: -50% 0; width: auto !important;
     max-width: calc(100vw - 24px); flex-direction: row !important; padding: 7px; border-radius: 999px; animation-name: dockIn;}
@@ -170,9 +183,8 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 }
 
 /* ============ JUDUL ============ */
-.judul {font-size: 2rem !important; font-weight: 700; letter-spacing: -.025em; margin: 0; line-height: 1.2; color: var(--txt);
-  animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both;}
-.sub {color: var(--txt-dim); margin: .15rem 0 .9rem 0; animation: fadeUp .7s .12s cubic-bezier(.2,.8,.2,1) both;}
+.judul {font-size: 2rem !important; font-weight: 600; letter-spacing: -.02em; margin: 0; line-height: 1.2; color: var(--txt);}
+.sub {color: var(--txt-dim); margin: .15rem 0 .9rem 0;}
 .stMain h3 {font-weight: 700 !important; letter-spacing: -.01em;}
 
 /* ============ GRID & KARTU ============ */
@@ -182,20 +194,18 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 .grid2 {grid-template-columns: repeat(2, minmax(0, 1fr));}
 @media (max-width: 1000px) {.grid4 {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 @media (max-width: 640px) {.grid4, .grid3, .grid2 {grid-template-columns: 1fr;} .brand-s {display: none;}}
-.grid > * {animation: fadeUp .65s cubic-bezier(.2,.8,.2,1) both;}
-.grid > *:nth-child(2) {animation-delay: .07s;} .grid > *:nth-child(3) {animation-delay: .14s;} .grid > *:nth-child(4) {animation-delay: .21s;}
 .kartu {--ak: rgba(128,128,128,.4); position: relative; overflow: hidden; border-radius: 24px; padding: 16px 18px;
   transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease, background .35s ease;}
 .kartu:hover {transform: translateY(-2px); background: var(--g-bg-strong);}
 .k-head {display: flex; align-items: center; gap: 10px; margin-bottom: 6px;}
 .k-judul {color: var(--txt-dim); font-size: .78rem; font-weight: 500;}
-.k-nilai {font-size: 2rem; font-weight: 600; line-height: 1.15; margin: 4px 0; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+.k-nilai {font-size: 2.1rem; font-weight: 500; line-height: 1.15; margin: 4px 0; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
   transition: color .5s ease;}
 .k-sub {color: var(--txt-dim); font-size: .84rem;}
 .bar {background: var(--g-bg-strong); border-radius: 999px; height: 6px; margin: 10px 0 6px 0; overflow: hidden;}
 .bar > div {--bw: #f97316; position: relative; height: 100%; border-radius: 999px; transform-origin: left;
   background: var(--bw);
-  transition: width .9s cubic-bezier(.2,.8,.2,1), background .5s ease; animation: grow 1s .25s cubic-bezier(.2,.8,.2,1) both;}
+  transition: width .9s cubic-bezier(.2,.8,.2,1), background .5s ease;;}
 .badge {display: inline-block; padding: 2px 10px; border-radius: 6px; font-weight: 600; font-size: .74rem; letter-spacing: .02em;
   border: 0 !important;}
 .ind {border-radius: 20px; padding: 13px 15px; transition: transform .3s cubic-bezier(.2,.8,.2,1), background .3s ease;}
@@ -204,8 +214,8 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 
 /* ============ HERO STATUS ============ */
 .hero {--hw: #64748b; --pc: rgba(220,38,38,.5); position: relative; border-radius: 20px; padding: 18px 22px 18px 24px; margin-bottom: 14px;
-  border-left: 4px solid var(--hw) !important; animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both; transition: border-color .6s ease;}
-.hero.alarm {animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both, pulse 1.6s infinite;}
+  border-left: 4px solid var(--hw) !important; transition: border-color .6s ease;}
+.hero.alarm {animation: pulse 1.6s infinite;}
 .hdot {--rc: color-mix(in srgb, var(--hw) 70%, transparent); display: inline-block; border-radius: 50%;
   margin-right: .5em; vertical-align: .05em; width: .55em; height: .55em;}
 .hero.alarm .hdot {animation: ripple 1.6s ease-out infinite;}
@@ -215,23 +225,19 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 /* ============ LOG PERUBAHAN STATUS ============ */
 .log-list {display: flex; flex-direction: column; gap: 8px;}
 .log-item {--lw: #64748b; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 999px;
-  animation: fadeUp .55s cubic-bezier(.2,.8,.2,1) both; transition: transform .25s ease, background .25s ease;}
+  transition: transform .25s ease, background .25s ease;}
 .log-item:hover {transform: translateX(4px); background: var(--g-bg-strong);}
-.log-item:nth-child(2) {animation-delay: .06s;} .log-item:nth-child(3) {animation-delay: .12s;}
-.log-item:nth-child(4) {animation-delay: .18s;} .log-item:nth-child(5) {animation-delay: .24s;}
 .log-dot {width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--lw); box-shadow: 0 0 0 4px color-mix(in srgb, var(--lw) 25%, transparent);}
 .log-t {font-weight: 700;} .log-w {color: var(--txt-dim); font-size: .84rem; margin-left: auto; white-space: nowrap;}
 
 /* ============ KOMPONEN STREAMLIT ============ */
-[data-testid="stPlotlyChart"] {border-radius: 24px; overflow: hidden; animation: fadeUp .7s .1s cubic-bezier(.2,.8,.2,1) both;
+[data-testid="stPlotlyChart"] {border-radius: 24px; overflow: hidden;
   transition: box-shadow .3s ease, background .3s ease;}
 [data-testid="stPlotlyChart"]:hover {background: var(--g-bg-strong);}
 [data-testid="stPlotlyChart"] .modebar {background: transparent !important;}
-[data-testid="stDataFrame"] {border-radius: 16px; overflow: hidden; border: 1px solid var(--g-brd); box-shadow: var(--g-shadow);
-  animation: fadeUp .6s cubic-bezier(.2,.8,.2,1) both;}
+[data-testid="stDataFrame"] {border-radius: 16px; overflow: hidden; border: 1px solid var(--g-brd); box-shadow: var(--g-shadow);}
 [data-testid="stExpander"] details {border-radius: 20px !important; overflow: hidden; transition: background .3s ease;}
 [data-testid="stExpander"] details:hover {background: var(--g-bg-strong);}
-[data-testid="stExpander"] {animation: fadeUp .6s cubic-bezier(.2,.8,.2,1) both;}
 [data-testid="stExpander"] details[open] > div {animation: fadeIn .35s ease both;}
 [data-baseweb="tab-list"] {gap: 4px; padding: 5px; border-radius: 999px; width: fit-content; max-width: 100%;}
 [data-baseweb="tab-list"] button[role="tab"] {border-radius: 999px; padding: 6px 16px !important; transition: background .25s ease;}
@@ -242,7 +248,6 @@ html body .stApp {background: #0d1116; isolation: isolate;}
 [data-baseweb="tab-panel"] {animation: fadeIn .4s ease both;}
 [data-testid="stAlert"] > div {border-radius: 18px; -webkit-backdrop-filter: blur(var(--g-blur)); backdrop-filter: blur(var(--g-blur));
   border: 1px solid var(--g-brd);}
-[data-testid="stAlert"] {animation: fadeUp .5s cubic-bezier(.2,.8,.2,1) both;}
 [data-baseweb="select"] > div, [data-baseweb="input"] {background: var(--g-bg) !important; border-color: var(--g-brd) !important;
   border-radius: 14px !important; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);}
 [data-testid^="stBaseButton-secondary"] {background: var(--g-bg) !important; border: 1px solid var(--g-brd) !important; border-radius: 999px !important;
@@ -269,12 +274,12 @@ _TOKEN = {
     # kaca berasap untuk tema gelap
     "dark": ("--g-bg: rgba(255,255,255,.10); --g-bg-strong: rgba(255,255,255,.17); --g-brd: rgba(255,255,255,.18);"
              "--g-shadow: 0 14px 40px -16px rgba(0,0,0,.6); --g-inset: inset 0 1px 0 rgba(255,255,255,.18); --g-blur: 22px;"
-             "--panel-bg: rgba(24,28,34,.50); --rail-bg: rgba(12,14,18,.45); --haze: rgba(8,10,14,.18);"
+             "--panel-bg: rgba(24,28,34,.22); --rail-bg: rgba(12,14,18,.45); --haze: rgba(8,10,14,.18);"
              "--txt: #f5f5f4; --txt-dim: rgba(245,245,244,.66); --acc: #f97316;"),
     # kaca putih susu ala referensi untuk tema terang
     "light": ("--g-bg: rgba(255,255,255,.46); --g-bg-strong: rgba(255,255,255,.68); --g-brd: rgba(255,255,255,.62);"
               "--g-shadow: 0 14px 36px -18px rgba(30,25,20,.4); --g-inset: inset 0 1px 0 rgba(255,255,255,.9); --g-blur: 22px;"
-              "--panel-bg: rgba(244,240,234,.62); --rail-bg: rgba(48,44,40,.40); --haze: rgba(255,255,255,.04);"
+              "--panel-bg: rgba(244,240,234,.34); --rail-bg: rgba(48,44,40,.40); --haze: rgba(255,255,255,.04);"
               "--txt: #1c1917; --txt-dim: rgba(28,25,23,.62); --acc: #f97316;"),
 }
 
@@ -317,8 +322,37 @@ def _bintang(rng: random.Random, n: int, y_maks: float) -> str:
     return "".join(out)
 
 
-def _punggung(rng: random.Random, y: float, amp: float, kasar: float, langkah: int = 8) -> str:
-    """Siluet punggung gunung dengan midpoint displacement (lebih alami daripada poligon buatan tangan)."""
+def _debu(rng: random.Random, n: int, y_maks: float) -> str:
+    """Debu bintang: titik sangat kecil dan samar, statis (memberi kesan langit yang dalam)."""
+    return "".join(f'<circle cx="{rng.uniform(0, 1600):.0f}" cy="{rng.uniform(0, y_maks):.0f}" r=".45" fill="#fff" '
+                   f'opacity="{rng.uniform(.15, .45):.2f}"/>' for _ in range(n))
+
+
+def _buih(rng: random.Random, y0: float, y1: float, baris: int) -> str:
+    """Buih ombak: beberapa baris gelombang yang berliku dan terputus-putus. Jarak antarbaris melebar ke depan
+    (perspektif), garis makin tebal dan terang semakin dekat ke penonton."""
+    out = []
+    for b in range(baris):
+        t = (b / (baris - 1)) ** 1.6                       # 0 = jauh, 1 = dekat
+        y = y0 + (y1 - y0) * t
+        amp, gel = 1.5 + t * 7, rng.uniform(140, 220) * (0.7 + t)
+        fase = rng.uniform(0, 6.3)
+        titik = []
+        x = -40.0
+        while x <= 1640:
+            dy = amp * math.sin(x / gel * 6.283 + fase) + rng.uniform(-1, 1) * (0.5 + t * 2)
+            titik.append(f"{x:.0f},{y + dy:.1f}")
+            x += 18
+        gores = rng.uniform(30, 90) * (0.6 + t)
+        celah = rng.uniform(25, 120) * (0.6 + t)
+        out.append(f'<polyline points="{" ".join(titik)}" fill="none" stroke="#eef3f7" stroke-linecap="round" '
+                   f'stroke-linejoin="round" stroke-opacity="{.08 + t * .30:.2f}" stroke-width="{1 + t * 3.2:.1f}" '
+                   f'stroke-dasharray="{gores:.0f} {celah:.0f}" stroke-dashoffset="{rng.uniform(0, 300):.0f}"/>')
+    return "".join(out)
+
+
+def _tinggi(rng: random.Random, amp: float, kasar: float, langkah: int = 8) -> list[float]:
+    """Profil punggung gunung dengan midpoint displacement (lebih alami daripada poligon buatan tangan)."""
     n = 2 ** langkah
     h = [0.0] * (n + 1)
     h[0], h[n] = rng.uniform(-.3, .3) * amp, rng.uniform(-.3, .3) * amp
@@ -328,8 +362,27 @@ def _punggung(rng: random.Random, y: float, amp: float, kasar: float, langkah: i
             h[i] = (h[i - jarak // 2] + h[i + jarak // 2]) / 2 + rng.uniform(-a, a)
         jarak //= 2
         a *= kasar
-    titik = " ".join(f"L{i * 1600 / n:.0f} {y - abs(v) * (1.0 if v > 0 else .35):.0f}" for i, v in enumerate(h))
-    return f"M0 1000 {titik} L1600 1000 Z"
+    return [abs(v) * (1.0 if v > 0 else .35) for v in h]
+
+
+def _path(y: float, h: list[float]) -> str:
+    n = len(h) - 1
+    return "M0 1000 " + " ".join(f"L{i * 1600 / n:.0f} {y - v:.0f}" for i, v in enumerate(h)) + " L1600 1000 Z"
+
+
+def _gunung(rng: random.Random, y: float, amp: float, kasar: float, warna: str, salju: float) -> str:
+    """Satu lapis gunung. Salju = lapisan terang di atas, lalu batuan digambar sedikit lebih rendah di atasnya,
+    sehingga yang terlihat adalah tudung salju yang mengikuti kontur puncak (lebih tebal di puncak tertinggi)."""
+    h = _tinggi(rng, amp, kasar)
+    puncak = max(h) or 1
+    if not salju:
+        return f'<path d="{_path(y, h)}" fill="{warna}"/>'
+    # variasi ketebalan salju dihaluskan (rata-rata bergerak) agar tepinya tidak bergerigi
+    acak = [rng.uniform(.35, 1.3) for _ in h]
+    halus = [sum(acak[max(0, i - 6):i + 7]) / len(acak[max(0, i - 6):i + 7]) for i in range(len(acak))]
+    batu = [v - salju * max(0.0, v / puncak - .45) ** 1.2 * k for v, k in zip(h, halus)]
+    return (f'<path d="{_path(y, h)}" fill="url(#lgSalju)"/>'
+            f'<path d="{_path(y, batu)}" fill="{warna}"/>')
 
 
 def _svg(isi: str, defs: str = "") -> str:
@@ -345,7 +398,8 @@ def latar_html() -> str:
     bagian statis. Semua dalam satu baris tanpa baris kosong agar tidak dipotong parser Markdown.
     """
     rng = random.Random(7)
-    lapis_bintang = "".join(f'<div class="lg-l s{i}">{_svg(_bintang(rng, 70, 760))}</div>' for i in (1, 2, 3))
+    lapis_bintang = (f'<div>{_svg(_debu(rng, 520, 700))}</div>'
+                     + "".join(f'<div class="lg-l s{i}">{_svg(_bintang(rng, 95, 760))}</div>' for i in (1, 2, 3)))
     cx, cy = 800, 380
     orbit_belakang = "".join(
         f'<ellipse class="lg-orbit o{k}" cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="none" stroke="#fff" '
@@ -360,14 +414,18 @@ def latar_html() -> str:
                    '<stop offset=".65" stop-color="#0b0f16"/><stop offset="1" stop-color="#04060a"/></radialGradient>'
                    '<radialGradient id="lgG"><stop offset=".55" stop-color="#e6eef5" stop-opacity=".0"/>'
                    '<stop offset=".62" stop-color="#e6eef5" stop-opacity=".18"/><stop offset="1" stop-color="#e6eef5" stop-opacity="0"/></radialGradient>'
-                   '<linearGradient id="lgR1" x1="0" y1="0" x2="0" gradientUnits="userSpaceOnUse" y2="900">'
-                   '<stop offset=".42" stop-color="#9aa6b1"/><stop offset=".62" stop-color="#56616c"/><stop offset="1" stop-color="#3a434c"/></linearGradient>'
-                   '<linearGradient id="lgR2" x1="0" y1="0" x2="0" gradientUnits="userSpaceOnUse" y2="950">'
-                   '<stop offset=".5" stop-color="#5b6670"/><stop offset=".7" stop-color="#2a3139"/><stop offset="1" stop-color="#1b2026"/></linearGradient>'
-                   '<linearGradient id="lgR3" x1="0" y1="0" x2="0" gradientUnits="userSpaceOnUse" y2="1000">'
-                   '<stop offset=".62" stop-color="#262c33"/><stop offset=".85" stop-color="#101318"/></linearGradient>'
+                   '<linearGradient id="lgR1" x1="0" y1="400" x2="0" y2="860" gradientUnits="userSpaceOnUse">'
+                   '<stop offset="0" stop-color="#7c8892"/><stop offset="1" stop-color="#46505a"/></linearGradient>'
+                   '<linearGradient id="lgR2" x1="0" y1="420" x2="0" y2="880" gradientUnits="userSpaceOnUse">'
+                   '<stop offset="0" stop-color="#2f363e"/><stop offset=".6" stop-color="#1f252b"/><stop offset="1" stop-color="#14181d"/></linearGradient>'
+                   '<linearGradient id="lgR3" x1="0" y1="700" x2="0" y2="900" gradientUnits="userSpaceOnUse">'
+                   '<stop offset="0" stop-color="#1a1e23"/><stop offset="1" stop-color="#0c0f12"/></linearGradient>'
+                   '<linearGradient id="lgSalju" x1="0" y1="380" x2="0" y2="820" gradientUnits="userSpaceOnUse">'
+                   '<stop offset="0" stop-color="#e3e9ee"/><stop offset="1" stop-color="#8b98a3"/></linearGradient>'
                    '<linearGradient id="lgF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aab5bf" stop-opacity="0"/>'
                    '<stop offset=".55" stop-color="#aab5bf" stop-opacity=".28"/><stop offset="1" stop-color="#aab5bf" stop-opacity="0"/></linearGradient>'
+                   '<radialGradient id="lgK"><stop offset="0" stop-color="#dfe7ee" stop-opacity=".35"/>'
+                   '<stop offset="1" stop-color="#dfe7ee" stop-opacity="0"/></radialGradient>'
                    '<linearGradient id="lgS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a444f"/>'
                    '<stop offset=".35" stop-color="#1a1f26"/><stop offset="1" stop-color="#07090c"/></linearGradient>')
     bintik = "".join(f'<circle cx="{cx + rng.uniform(-150, 150):.0f}" cy="{cy + rng.uniform(-150, 150):.0f}" r="{rng.choice((.6, .8, 1))}" '
@@ -378,16 +436,21 @@ def latar_html() -> str:
               f'<circle cx="{cx}" cy="{cy}" r="172" fill="none" stroke="#cfd9e3" stroke-opacity=".10" stroke-width="2"/></g>')
     orbit_depan = (f'<path class="lg-orbit" d="M -100 640 Q {cx} 330 1700 300" fill="none" stroke="#fff" stroke-opacity=".6" '
                    'stroke-width="1.6" stroke-linecap="round"/>')
-    gunung = "".join(
-        f'<path d="{_punggung(rng, y, amp, kasar)}" fill="url(#lgR{k})"/>'
-        + (f'<rect x="0" y="{y - 40}" width="1600" height="160" fill="url(#lgF)"/>' if k < 3 else "")
-        for k, y, amp, kasar in ((1, 700, 300, .6), (2, 790, 330, .62), (3, 845, 110, .55)))
+    gunung = (_gunung(rng, 700, 300, .6, "url(#lgR1)", 40)
+              + '<rect x="0" y="640" width="1600" height="200" fill="url(#lgF)"/>'
+              + _gunung(rng, 800, 330, .62, "url(#lgR2)", 75)
+              + '<rect x="0" y="770" width="1600" height="120" fill="url(#lgF)" opacity=".6"/>'
+              + _gunung(rng, 850, 100, .55, "url(#lgR3)", 0))
+    # kabut tipis memanjang di langit
+    kabut = "".join(f'<ellipse cx="{x}" cy="{y}" rx="{rx}" ry="{ry}" fill="url(#lgK)" opacity="{o}"/>'
+                    for x, y, rx, ry, o in ((300, 470, 520, 40, .5), (1250, 420, 600, 34, .45), (820, 560, 760, 46, .5), (180, 250, 420, 22, .25)))
     laut = ('<rect x="0" y="840" width="1600" height="160" fill="url(#lgS)"/>'
             # pantulan cahaya planet di air, bergeser pelan
             f'<g class="lg-ombak"><ellipse cx="{cx}" cy="880" rx="260" ry="10" fill="#dfe7ee" opacity=".10"/>'
-            f'<ellipse cx="{cx + 40}" cy="912" rx="170" ry="6" fill="#dfe7ee" opacity=".07"/></g>')
+            f'<ellipse cx="{cx + 40}" cy="912" rx="170" ry="6" fill="#dfe7ee" opacity=".07"/>'
+            f'{_buih(rng, 876, 995, 9)}</g>')
     return ('<div class="langit" aria-hidden="true">' + lapis_bintang
-            + _svg(orbit_belakang + cincin) + _svg(planet + orbit_depan + gunung + laut, defs_planet)
+            + _svg(kabut + orbit_belakang + cincin, defs_planet) + _svg(planet + orbit_depan + gunung + laut, defs_planet)
             + '</div>')
 
 
@@ -523,8 +586,8 @@ def render_navbar(store: DataStore) -> None:
                 chips.append(_chip(f"{r['status']} · {r['asap']:g}%", tone, pulse=r["status"] == "BAHAYA"))
             else:
                 chips.append(_chip("MENUNGGU DATA", "idle"))
-            chips.append(_chip("MQTT", "ok" if s["mqtt_connected"] else "bad", pulse=s["mqtt_connected"]))
-            chips.append(_chip("ESP32 " + teks_esp.split(" ")[0], tone_esp, pulse=tone_esp == "ok"))
+            chips.append(_chip("MQTT", "ok" if s["mqtt_connected"] else "bad"))
+            chips.append(_chip("ESP32 " + teks_esp.split(" ")[0], tone_esp))
             st.markdown(f'<div class="chips">{"".join(chips)}</div>', unsafe_allow_html=True)
 
         with c2:
