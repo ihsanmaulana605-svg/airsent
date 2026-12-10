@@ -8,14 +8,13 @@ import uuid
 import paho.mqtt.client as mqtt
 
 import config
-from airsent import HW, PERINTAH
-from data_manager import DataStore
+from airsent import HW, PERINTAH, HardwareStore
 
 log = logging.getLogger("sentinel.mqtt")
 
 
 class MqttService:
-    def __init__(self, store: DataStore) -> None:
+    def __init__(self, store: HardwareStore) -> None:
         self.store = store
         self._lock = threading.Lock()
         self._started = False
@@ -24,8 +23,6 @@ class MqttService:
             client_id=f"sentinel-dashboard-{uuid.uuid4().hex[:10]}",
             protocol=mqtt.MQTTv311,
         )
-        cid = self.client._client_id
-        store.client_id = cid.decode() if isinstance(cid, bytes) else str(cid)
         self.client.on_connect = self._on_connect
         self.client.on_connect_fail = self._on_connect_fail
         self.client.on_disconnect = self._on_disconnect
@@ -64,11 +61,9 @@ class MqttService:
             self.store.set_mqtt_state(False, f"Ditolak broker: {reason_code}")
             return
 
-        topik = [(config.TOPIC_DATA, 1), (config.TOPIC_STATUS, 1)]
         if config.AIRSENT_PREFIX:
-            topik += [(f"{config.AIRSENT_PREFIX}/{akhiran}", 1)
-                      for akhiran in ("status", "state", "event", "cam/status", "cam/foto/+")]
-        client.subscribe(topik)
+            client.subscribe([(f"{config.AIRSENT_PREFIX}/{akhiran}", 1)
+                              for akhiran in ("status", "state", "event", "cam/status", "cam/foto/+")])
         self.store.set_mqtt_state(True)
 
     def _on_connect_fail(self, client, userdata):
@@ -80,22 +75,20 @@ class MqttService:
     def _on_message(self, client, userdata, msg):
         try:
             if config.AIRSENT_PREFIX and msg.topic.startswith(config.AIRSENT_PREFIX + "/"):
-                HW.handle_message(msg.topic[len(config.AIRSENT_PREFIX) + 1:], msg.payload)
-            else:
-                self.store.handle_message(msg.topic, msg.payload, bool(msg.retain))
+                self.store.handle_message(msg.topic[len(config.AIRSENT_PREFIX) + 1:], msg.payload)
         except Exception:  # noqa: BLE001
             log.exception("Error saat memproses pesan MQTT")
 
 
-_singleton: tuple[DataStore, MqttService] | None = None
+_singleton: tuple[HardwareStore, MqttService] | None = None
 _singleton_lock = threading.Lock()
 
 
-def get_service() -> tuple[DataStore, MqttService]:
+def get_service() -> tuple[HardwareStore, MqttService]:
     global _singleton
     with _singleton_lock:
         if _singleton is None:
-            store = DataStore()
+            store = HW
             service = MqttService(store)
             service.start()
             atexit.register(service.stop)

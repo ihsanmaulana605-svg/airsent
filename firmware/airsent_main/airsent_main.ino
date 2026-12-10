@@ -1,5 +1,5 @@
 // AirSent - main controller (ESP32 DevKit, 30/38 pin, WROOM-32)
-// PIR -> relays (LED + buzzer) + OLED + MQTT + UART link to ESP32-CAM
+// Passer-by detector: PIR -> LED indicator + buzzer + OLED + MQTT + UART link to ESP32-CAM
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Wire.h>
@@ -18,7 +18,7 @@ const uint8_t PIN_CAM_TX = 17;        // -> ESP32-CAM GPIO14 (RX)
 
 // ---------------- Behaviour ----------------
 const bool RELAY_ACTIVE_LOW = true;   // set false if relays are ON while idle
-const unsigned long PIR_WARMUP_MS = 60000;
+const unsigned long PIR_WARMUP_MS = 10000;
 const unsigned long PIR_DEBOUNCE_MS = 100;
 const unsigned long BUZZER_MS = 3000;           // beep length per new motion
 const unsigned long CAPTURE_COOLDOWN_MS = 10000;
@@ -40,7 +40,8 @@ PubSubClient mqtt(net);
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool oledOk = false;
 
-bool armed = true;
+bool soundOn = true;           // buzzer enabled; the LED always indicates
+uint32_t passCount = 0;        // detections since power-up
 bool pirReady = false;
 bool motion = false;
 bool ledOn = false;
@@ -194,8 +195,9 @@ void servicePir() {
   uint32_t id = newId();
   if (motion) {
     motionStart = millis();
+    passCount++;
     pushEvent("gerak_mulai", id);
-    if (armed && (!hasAutoCaptured || millis() - lastAutoCapture >= CAPTURE_COOLDOWN_MS)) {
+    if ((!hasAutoCaptured || millis() - lastAutoCapture >= CAPTURE_COOLDOWN_MS)) {
       hasAutoCaptured = true;
       lastAutoCapture = millis();
       requestCapture(id);
@@ -206,8 +208,8 @@ void servicePir() {
 }
 
 void serviceOutputs() {
-  bool led = armed && motion;
-  bool buzzer = armed && motion && millis() - motionStart < BUZZER_MS;
+  bool led = motion;
+  bool buzzer = soundOn && motion && millis() - motionStart < BUZZER_MS;
   if (testing) {  // LED 1 s, pause 0.5 s, buzzer 0.5 s
     unsigned long t = millis() - testStart;
     led = t < 1000;
@@ -231,8 +233,8 @@ void onCommand(char *topic, byte *payload, unsigned int length) {
   if (length >= sizeof(cmd)) return;
   memcpy(cmd, payload, length);
   cmd[length] = '\0';
-  if (strcmp(cmd, "ARM") == 0) armed = true;
-  else if (strcmp(cmd, "DISARM") == 0) armed = false;
+  if (strcmp(cmd, "ARM") == 0) soundOn = true;
+  else if (strcmp(cmd, "DISARM") == 0) soundOn = false;
   else if (strcmp(cmd, "CAPTURE") == 0) requestCapture(newId());
   else if (strcmp(cmd, "TEST") == 0) {
     testing = true;
@@ -248,7 +250,7 @@ void publishState() {
   snprintf(json, sizeof(json),
            "{\"gerak\":%s,\"pir_siap\":%s,\"aktif\":%s,\"led\":%s,\"buzzer\":%s,"
            "\"cam_uart\":%s,\"ip\":\"%s\",\"rssi\":%d}",
-           motion ? "true" : "false", pirReady ? "true" : "false", armed ? "true" : "false",
+           motion ? "true" : "false", pirReady ? "true" : "false", soundOn ? "true" : "false",
            ledOn ? "true" : "false", buzzerOn ? "true" : "false",
            camLinked() ? "true" : "false", ip, (int)WiFi.RSSI());
   if (mqtt.publish(T_STATE, json)) {
@@ -295,10 +297,11 @@ void serviceOled() {
   oled.printf("IP: %s\n", wifi ? WiFi.localIP().toString().c_str() : "-");
   oled.printf("MQTT: %s\n", mqtt.connected() ? "OK" : "offline");
   if (!pirReady) oled.printf("PIR: warm-up %lus\n", (PIR_WARMUP_MS - min(millis(), PIR_WARMUP_MS)) / 1000);
-  else oled.printf("Motion: %s\n", motion ? "DETECTED" : "none");
+  else oled.printf("Person: %s\n", motion ? "DETECTED" : "none");
+  oled.printf("Passed: %lu\n", (unsigned long)passCount);
   oled.printf("Camera: %s\n", !camLinked() ? "NO LINK" : camSensorOk ? "OK" : "ERROR");
   oled.printf("LED:%s BUZ:%s\n", ledOn ? "ON " : "OFF", buzzerOn ? "ON" : "OFF");
-  oled.printf("Alarm: %s", armed ? "ARMED" : "DISARMED");
+  oled.printf("Sound: %s", soundOn ? "ON" : "MUTED");
   oled.display();
 }
 

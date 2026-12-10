@@ -1,4 +1,4 @@
-"""Penyimpanan data perangkat AirSent (PIR, relay, ESP32-CAM). Di memori, sama seperti DataStore."""
+"""Penyimpanan data perangkat AirSent (PIR, relay, ESP32-CAM). Hanya di memori."""
 from __future__ import annotations
 
 import json
@@ -12,8 +12,8 @@ from data_manager import now_wib
 
 PERINTAH = ("ARM", "DISARM", "CAPTURE", "TEST")
 LABEL_EVENT = {
-    "gerak_mulai": "Gerakan terdeteksi",
-    "gerak_selesai": "Gerakan berhenti",
+    "gerak_mulai": "Orang lewat",
+    "gerak_selesai": "Area kembali kosong",
     "foto_gagal": "Pengambilan foto gagal",
     "foto": "Foto diterima",
     "led_on": "Relay LED aktif",
@@ -43,7 +43,11 @@ class HardwareStore:
         self._lock = threading.RLock()
         self._events: deque = deque(maxlen=config.MAX_LOG)
         self._foto: deque = deque(maxlen=config.MAX_FOTO)
+        self._lewat: deque = deque(maxlen=config.MAX_LEWAT)
         self._seq = 0
+        self.mqtt_connected = False
+        self.mqtt_error: Optional[str] = None
+        self.started = now_wib()
         self.status: Optional[str] = None
         self.state: Optional[dict] = None
         self.state_time: Optional[datetime] = None
@@ -54,6 +58,17 @@ class HardwareStore:
     def _catat(self, jenis: str, waktu: datetime, id_: Optional[int] = None) -> None:
         self._seq += 1
         self._events.append({"seq": self._seq, "waktu": waktu, "jenis": jenis, "id": id_})
+
+    def set_mqtt_state(self, terhubung: bool, error: Optional[str] = None) -> None:
+        with self._lock:
+            self.mqtt_connected = terhubung
+            self.mqtt_error = None if terhubung else error
+
+    def hapus_riwayat(self) -> None:
+        with self._lock:
+            self._events.clear()
+            self._lewat.clear()
+            self._foto.clear()
 
     def handle_message(self, sub: str, payload: bytes) -> None:
         """`sub` adalah topik tanpa prefix, mis. 'state' atau 'cam/foto/123'."""
@@ -99,6 +114,8 @@ class HardwareStore:
         usia, id_ = data.get("usia_ms"), data.get("id")
         if isinstance(usia, int) and 0 <= usia <= 86_400_000:
             waktu -= timedelta(milliseconds=usia)   # kejadian yang tertunda saat offline
+        if data["jenis"] == "gerak_mulai":
+            self._lewat.append(waktu)
         self._catat(data["jenis"], waktu, id_ if isinstance(id_, int) else None)
 
     def _cam(self, waktu: datetime, payload: bytes) -> None:
@@ -128,6 +145,11 @@ class HardwareStore:
             cam_online = bool(self.cam and self.cam["online"]
                               and usia_cam <= config.AIRSENT_STALE_SECONDS * 2)
             return {
+                "now": now,
+                "started": self.started,
+                "mqtt_connected": self.mqtt_connected,
+                "mqtt_error": self.mqtt_error,
+                "lewat": list(self._lewat),
                 "status": self.status,
                 "state": dict(self.state) if self.state else None,
                 "state_time": self.state_time,

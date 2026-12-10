@@ -9,19 +9,16 @@ import pandas as pd
 import streamlit as st
 
 import config
-from data_manager import STATUS_VALID, DataStore, format_wib, teks_usia
+from airsent import HardwareStore
+from data_manager import format_wib
 from mqtt_client import get_service
 
-WARNA_STATUS = {"AMAN": "#16a34a", "WASPADA": "#d97706", "BAHAYA": "#dc2626"}
 WARNA_TONE = {"ok": "#16a34a", "warn": "#d97706", "bad": "#dc2626", "idle": "#64748b", "info": "#0ea5e9"}
-RENTANG = {"5 menit": 5, "15 menit": 15, "1 jam": 60, "Semua": None}
 TEMA_OPSI = [":material/light_mode: Terang", ":material/computer: Sistem", ":material/dark_mode: Gelap"]
 
 PREF_BAWAAN = {
-    "live": True, "pref_tema": ":material/computer: Sistem", "pref_refresh": 1, "pref_titik": 300, "pref_ma": 1,
-    "pref_notif": True, "pref_ambang": True, "pref_anim": True,
-    "f_status": list(STATUS_VALID), "f_rentang": "Semua", "f_baris": 100, "f_invalid": False,
-    "a_rentang": "15 menit",
+    "live": True, "pref_tema": ":material/computer: Sistem", "pref_refresh": 1,
+    "pref_notif": True, "pref_anim": True, "f_hanya_lewat": True,
 }
 
 CSS = """
@@ -477,7 +474,7 @@ def css_tema() -> str:
 
 
 @st.cache_resource(show_spinner=False)
-def get_store() -> DataStore:
+def get_store() -> HardwareStore:
     store, _ = get_service()  # satu koneksi MQTT untuk seluruh sesi/rerun
     return store
 
@@ -540,24 +537,38 @@ def judul_halaman(judul: str, sub: str) -> None:
     st.markdown(f'<div class="judul">{esc(judul)}</div><div class="sub">{esc(sub)}</div>', unsafe_allow_html=True)
 
 
-def data_basi(s: dict) -> bool:
-    """True bila nilai terakhir tidak bisa dianggap kondisi saat ini."""
-    return (s["kesegaran"] != "DATA TERKINI") or s["device_status"] == "offline" or not s["mqtt_connected"]
-
-
 def status_esp(s: dict) -> tuple[str, str, str]:
-    """(teks, tone, catatan) status perangkat ESP32 — terpisah dari status broker."""
-    ds, dt = s["device_status"], s["device_status_time"]
-    cat = f"Status diterima: {esc(format_wib(dt))}" if dt else "Belum ada pesan status"
+    """(teks, tone, catatan) status perangkat ESP32."""
     if not s["mqtt_connected"]:
         return "TIDAK DIKETAHUI", "idle", "Dashboard tidak terhubung ke broker"
-    if ds is None:
-        return "BELUM ADA STATUS", "idle", cat
-    if ds == "offline":
-        return "OFFLINE", "bad", cat
-    if s["usia"] is None or s["usia"] > config.DEVICE_STALE_SECONDS:
-        return "ONLINE (DATA TIDAK MASUK)", "warn", cat + "<br>Status retained bisa kedaluwarsa atau dari perangkat lain."
-    return "ONLINE", "ok", cat
+    if s["status"] == "offline":
+        return "OFFLINE", "bad", ""
+    if s["segar"]:
+        st_ = s["state"]
+        return "ONLINE", "ok", f"IP {esc(st_.get('ip', '-'))} · RSSI {esc(st_.get('rssi', '-'))} dBm"
+    return "BELUM ADA DATA", "warn", ""
+
+
+def status_cam(s: dict) -> tuple[str, str, str]:
+    if s["cam"] is None:
+        return "BELUM ADA STATUS", "idle", ""
+    if not s["cam_online"]:
+        return "OFFLINE", "bad", ""
+    if s["cam"].get("kamera") is not True:
+        return "KAMERA ERROR", "bad", "Inisialisasi kamera gagal"
+    return "ONLINE", "ok", f"IP {esc(s['cam'].get('ip', '-'))}"
+
+
+def kondisi(s: dict) -> tuple[str, str, str]:
+    """(judul, tone, keterangan) kondisi area saat ini."""
+    st_ = s["state"]
+    if not s["segar"]:
+        return "PERANGKAT TIDAK TERHUBUNG", "idle", "Kondisi area saat ini tidak diketahui."
+    if not st_["pir_siap"]:
+        return "SENSOR PEMANASAN", "warn", "Sensor siap sekitar 10 detik setelah menyala."
+    if st_["gerak"]:
+        return "ADA ORANG LEWAT", "bad", "Sensor mendeteksi gerakan di area."
+    return "TIDAK ADA ORANG", "ok", "Tidak ada gerakan terdeteksi."
 
 
 def _chip(teks: str, tone: str, pulse: bool = False) -> str:
@@ -573,21 +584,16 @@ def render_navbar(store: DataStore) -> None:
         c1.markdown('<div class="brand"><div class="brand-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
                     'stroke-width="1.6"><circle cx="12" cy="12" r="5.2" fill="currentColor" stroke="none"/>'
                     '<ellipse cx="12" cy="12" rx="10.5" ry="3.6" transform="rotate(-18 12 12)"/></svg></div><div>'
-                    '<div class="brand-t">Smart Air Sentinel</div>'
-                    '<div class="brand-s">Real-Time Air Quality Monitoring</div></div></div>', unsafe_allow_html=True)
+                    '<div class="brand-t">AirSent</div>'
+                    '<div class="brand-s">Deteksi Orang Lewat</div></div></div>', unsafe_allow_html=True)
 
         def _chips() -> None:
             s = store.snapshot()
-            r = s["last_record"]
+            judul, tone, _ = kondisi(s)
             teks_esp, tone_esp, _ = status_esp(s)
-            chips = []
-            if r is not None:
-                tone = {"AMAN": "ok", "WASPADA": "warn", "BAHAYA": "bad"}[r["status"]]
-                chips.append(_chip(f"{r['status']} · {r['asap']:g}%", tone, pulse=r["status"] == "BAHAYA"))
-            else:
-                chips.append(_chip("MENUNGGU DATA", "idle"))
-            chips.append(_chip("MQTT", "ok" if s["mqtt_connected"] else "bad"))
-            chips.append(_chip("ESP32 " + teks_esp.split(" ")[0], tone_esp))
+            chips = [_chip(judul, tone, pulse=tone == "bad"),
+                     _chip("MQTT", "ok" if s["mqtt_connected"] else "bad"),
+                     _chip("ESP32 " + teks_esp.split(" ")[0], tone_esp)]
             st.markdown(f'<div class="chips">{"".join(chips)}</div>', unsafe_allow_html=True)
 
         with c2:
@@ -626,89 +632,40 @@ def render_siderail(halaman: list, aktif: int = 0) -> None:
         st.markdown('<div class="rail-bot"><i></i></div>', unsafe_allow_html=True)
 
 
-def render_waktu(s: dict) -> None:
-    mqtt_b = badge("MQTT TERHUBUNG", "ok") if s["mqtt_connected"] else badge("MQTT TERPUTUS", "bad")
-    kes = {"DATA TERKINI": "ok", "DATA TERLAMBAT": "warn", "TIDAK ADA DATA": "idle"}[s["kesegaran"]]
-    jeda = badge("DIJEDA", "warn") if not st.session_state.get("live", True) else ""
-    if s["last_data_time"] is None:
-        info = "<b>Terakhir diperbarui:</b> belum ada data sensor yang diterima"
-    else:
-        info = (f"<b>Terakhir diperbarui:</b> {esc(format_wib(s['last_data_time']))} "
-                f"<span style='opacity:.7'>· data diterima {esc(teks_usia(s['usia']))}</span>")
-    st.markdown(f"{mqtt_b} &nbsp;{badge(s['kesegaran'], kes)} &nbsp;{jeda}<div style='margin:8px 0 2px 0'>{info}</div>",
-                unsafe_allow_html=True)
-    if not s["mqtt_connected"] and s["mqtt_error"]:
-        st.error(f"Tidak terhubung ke broker: {s['mqtt_error']}. Mencoba menyambung ulang otomatis…")
-
-
 def render_hero(s: dict) -> None:
-    r = s["last_record"]
-    alarm = False
-    if r is None:
-        w, judul, sub = WARNA_TONE["idle"], "MENUNGGU DATA", "Belum ada data sensor dari ESP32."
-    else:
-        w = WARNA_STATUS[r["status"]]
-        judul = {"AMAN": "UDARA AMAN", "WASPADA": "WASPADA", "BAHAYA": "BAHAYA — ASAP PEKAT"}[r["status"]]
-        sub = {"AMAN": "Kadar asap rendah, tidak ada tindakan diperlukan.",
-               "WASPADA": "Kadar asap meningkat. Periksa sumber asap dan siapkan ventilasi.",
-               "BAHAYA": "Kadar asap tinggi. Periksa ruangan segera dan pastikan ventilasi/purifier aktif."}[r["status"]]
-        if data_basi(s):
-            sub = "(Data terakhir, bukan kondisi saat ini) " + sub
-        else:
-            alarm = r["status"] == "BAHAYA"
-    st.markdown(f'<div class="hero{" alarm" if alarm else ""}" style="--hw:{w}">'
+    judul, tone, sub = kondisi(s)
+    w = WARNA_TONE[tone]
+    st.markdown(f'<div class="hero{" alarm" if tone == "bad" else ""}" style="--hw:{w}">'
                 f'<div class="hero-t" style="color:{w}"><span class="hdot" style="background:{w}"></span>{esc(judul)}</div>'
                 f'<div class="hero-s">{esc(sub)}</div></div>', unsafe_allow_html=True)
 
 
-def render_metrik(s: dict) -> None:
-    r = s["last_record"]
-    if r is None:
-        grid([kartu("Kadar Asap", "Tidak tersedia", "Menunggu data dari ESP32"),
-              kartu("Suhu", "Tidak tersedia"), kartu("Kelembapan", "Tidak tersedia"),
-              kartu("Status Udara", "Menunggu data")])
-        return
-    kategori = {"AMAN": f"AMAN (< {config.BATAS_WASPADA:g}%)",
-                "WASPADA": f"WASPADA ({config.BATAS_WASPADA:g}–{config.BATAS_BAHAYA:g}%)",
-                "BAHAYA": f"BAHAYA (> {config.BATAS_BAHAYA:g}%)"}[r["status_hitung"]]
-    adc = f" · ADC {r['adc']}" if r.get("adc") is not None else ""
-    grid([
-        kartu("Kadar Asap", f"{r['asap']:g}%", f"Kategori: {kategori}{adc}", WARNA_STATUS[r["status_hitung"]], bar=r["asap"]),
-        kartu("Suhu", angka(r["suhu"], 1, " °C"), "" if r["suhu"] is not None else "Pembacaan DHT22 gagal / tidak valid",
-              aksen="#f43f5e"),
-        kartu("Kelembapan", angka(r["lembab"], 0, "% RH"), "" if r["lembab"] is not None else "Pembacaan DHT22 gagal / tidak valid",
-              aksen="#2563eb"),
-        kartu("Status Udara", r["status"], "Status dari ESP32", WARNA_STATUS[r["status"]]),
-    ])
-    if r["status"] != r["status_hitung"]:
-        st.warning(f"Ketidaksesuaian status: ESP32 mengirim **{r['status']}**, tetapi perhitungan dari "
-                   f"kadar asap {r['asap']:g}% menghasilkan **{r['status_hitung']}**. "
-                   "Dashboard tetap menampilkan status asli dari ESP32.")
+def render_led(s: dict) -> None:
+    """LED virtual yang mengikuti keadaan relay LED di perangkat."""
+    nyala = bool(s["segar"] and s["state"]["led"])
+    teks = ("LED MENYALA" if nyala else "LED MATI") if s["segar"] else "LED TIDAK DIKETAHUI"
+    isi = "#22c55e" if nyala else "#475569"
+    sinar = "0 0 36px 12px rgba(34,197,94,.75)" if nyala else "none"
+    st.markdown(f'<div class="kartu" style="text-align:center"><div style="width:76px;height:76px;margin:14px auto 22px;'
+                f'border-radius:50%;background:{isi};box-shadow:{sinar}"></div><div class="k-judul">{teks}</div></div>',
+                unsafe_allow_html=True)
 
 
-def render_indikator(s: dict, kolom: int = 4) -> None:
-    r = s["last_record"]
-    t, tone, cat = status_esp(s)
-    item = [
-        indikator("Koneksi broker MQTT", "TERHUBUNG" if s["mqtt_connected"] else "TERPUTUS",
-                  "ok" if s["mqtt_connected"] else "bad", esc(config.MQTT_HOST)),
-        indikator("Perangkat ESP32", t, tone, cat),
-    ]
-    if r is None or r["relay"] is None:
-        item.append(indikator("Relay (purifier/kipas)", "TIDAK DIKETAHUI" if r else "-", "idle"))
-    elif data_basi(s):
-        item.append(indikator("Relay (purifier/kipas)", f"TERAKHIR: {'AKTIF' if r['relay'] else 'NONAKTIF'}", "idle",
-                              "Kondisi sekarang tidak diketahui (data tidak terkini)"))
-    elif r["relay"]:
-        item.append(indikator("Relay (purifier/kipas)", "AKTIF", "info", "Purifier/kipas menyala"))
+def render_indikator(s: dict) -> None:
+    broker = indikator("Koneksi broker MQTT", "TERHUBUNG" if s["mqtt_connected"] else "TERPUTUS",
+                       "ok" if s["mqtt_connected"] else "bad", esc(config.MQTT_HOST))
+    esp = indikator("Perangkat ESP32", *status_esp(s))
+    cam = indikator("ESP32-CAM", *status_cam(s))
+    if not s["segar"]:
+        suara = indikator("Buzzer", "TIDAK DIKETAHUI", "idle")
+    elif s["state"]["aktif"]:
+        suara = indikator("Buzzer", "SUARA AKTIF", "info")
     else:
-        item.append(indikator("Relay (purifier/kipas)", "NONAKTIF", "ok"))
-    if r is None:
-        item.append(indikator("Kondisi sensor", "BELUM ADA DATA", "idle"))
-    else:
-        buruk = [n for n, k in (("suhu", "suhu"), ("kelembapan", "lembab")) if r[k] is None]
-        item.append(indikator("Kondisi sensor", "SEBAGIAN TIDAK VALID" if buruk else "VALID",
-                              "warn" if buruk else "ok", ("Tidak valid: " + ", ".join(buruk)) if buruk else ""))
-    grid(item, kolom)
-    if s["invalid_count"]:
-        st.caption(f"{s['invalid_count']} pesan data ditolak karena format tidak valid (lihat log teknis).")
+        suara = indikator("Buzzer", "DIBISUKAN", "idle")
+    grid([broker, esp, cam, suara])
+    if not s["mqtt_connected"] and s["mqtt_error"]:
+        st.error(f"Tidak terhubung ke broker: {s['mqtt_error']}. Mencoba menyambung ulang otomatis…")
+
+
+def waktu_terakhir(s: dict) -> str:
+    return format_wib(max(s["lewat"]), False) if s["lewat"] else "Belum ada"
