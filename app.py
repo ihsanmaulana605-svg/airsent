@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import streamlit as st
 
+from airsent import HW
 from halaman import analisis, bantuan, pengaturan, riwayat, ringkasan, sistem
+from halaman_airsent import airsent
 from ui import CSS, css_kaca, latar_html, css_tema, get_store, init_state, render_navbar, render_siderail
 
 st.set_page_config(page_title="Smart Air Sentinel", page_icon="🛰️", layout="wide",
@@ -16,6 +18,7 @@ store = get_store()
 
 halaman = [
     st.Page(ringkasan, title="Ringkasan", icon=":material/dashboard:", url_path="ringkasan", default=True),
+    st.Page(airsent, title="AirSent", icon=":material/videocam:", url_path="airsent"),
     st.Page(analisis, title="Analisis", icon=":material/monitoring:", url_path="analisis"),
     st.Page(riwayat, title="Riwayat", icon=":material/history:", url_path="riwayat"),
     st.Page(sistem, title="Sistem", icon=":material/memory:", url_path="sistem"),
@@ -48,7 +51,20 @@ def _notifier() -> None:
             st.toast(f"ESP32 {x['status'].upper()}", icon="🟢" if x["status"] == "online" else "🔌")
 
 
+def _notifier_airsent() -> None:
+    h = HW.snapshot()
+    ss = st.session_state
+    batas = ss.get("seen_airsent")
+    ss["seen_airsent"] = h["seq"]
+    if batas is None or not ss.get("pref_notif", True):
+        return
+    for x in h["events"]:
+        if x["seq"] > batas and x["jenis"] == "gerak_mulai":
+            st.toast("Gerakan terdeteksi", icon="🚨")
+
+
 st.fragment(run_every=2)(_notifier)()
+st.fragment(run_every=2)(_notifier_airsent)()
 
 with st.container(key="halaman"):   # dibungkus agar bisa diberi animasi masuk tiap pindah halaman
     nav.run()

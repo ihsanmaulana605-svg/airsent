@@ -8,6 +8,7 @@ import uuid
 import paho.mqtt.client as mqtt
 
 import config
+from airsent import HW, PERINTAH
 from data_manager import DataStore
 
 log = logging.getLogger("sentinel.mqtt")
@@ -51,12 +52,23 @@ class MqttService:
         except Exception:  # noqa: BLE001
             pass
 
+    def kirim_perintah(self, perintah: str) -> bool:
+        """Kirim perintah ke ESP32 AirSent. Tidak di-retain agar tidak terulang saat ESP32 reboot."""
+        if not config.AIRSENT_PREFIX or perintah not in PERINTAH or not self.client.is_connected():
+            return False
+        info = self.client.publish(f"{config.AIRSENT_PREFIX}/cmd", perintah, qos=1, retain=False)
+        return info.rc == mqtt.MQTT_ERR_SUCCESS
+
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
             self.store.set_mqtt_state(False, f"Ditolak broker: {reason_code}")
             return
 
-        client.subscribe([(config.TOPIC_DATA, 1), (config.TOPIC_STATUS, 1)])
+        topik = [(config.TOPIC_DATA, 1), (config.TOPIC_STATUS, 1)]
+        if config.AIRSENT_PREFIX:
+            topik += [(f"{config.AIRSENT_PREFIX}/{akhiran}", 1)
+                      for akhiran in ("status", "state", "event", "cam/status", "cam/foto/+")]
+        client.subscribe(topik)
         self.store.set_mqtt_state(True)
 
     def _on_connect_fail(self, client, userdata):
@@ -67,7 +79,10 @@ class MqttService:
 
     def _on_message(self, client, userdata, msg):
         try:
-            self.store.handle_message(msg.topic, msg.payload, bool(msg.retain))
+            if config.AIRSENT_PREFIX and msg.topic.startswith(config.AIRSENT_PREFIX + "/"):
+                HW.handle_message(msg.topic[len(config.AIRSENT_PREFIX) + 1:], msg.payload)
+            else:
+                self.store.handle_message(msg.topic, msg.payload, bool(msg.retain))
         except Exception:  # noqa: BLE001
             log.exception("Error saat memproses pesan MQTT")
 
