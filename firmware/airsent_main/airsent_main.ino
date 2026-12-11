@@ -69,6 +69,8 @@ unsigned long lastWifiTry = 0;
 unsigned long lastMqttTry = 0;
 unsigned long lastState = 0;
 unsigned long lastOled = 0;
+unsigned long lastPrint = 0;
+unsigned long camBytes = 0;    // bytes received from the camera (0 = nothing arrives on GPIO16)
 
 // Events wait here while Wi-Fi/MQTT is down (oldest dropped when full)
 struct Event {
@@ -152,6 +154,7 @@ void handleCamLine(const char *line) {
 void serviceCamera() {
   while (Serial2.available()) {
     char c = Serial2.read();
+    camBytes++;
     if (c == '\n') {
       camLine[camLineLen] = '\0';
       handleCamLine(camLine);
@@ -305,6 +308,15 @@ void serviceOled() {
   oled.display();
 }
 
+// One status line per second on the Serial Monitor (1 = on/OK, 0 = off/failed)
+void serviceSerial() {
+  if (millis() - lastPrint < 1000) return;
+  lastPrint = millis();
+  Serial.printf("WIFI:%d MQTT:%d CAM:%d CAM_SENSOR:%d CAM_RX_BYTES:%lu MOTION:%d LED:%d BUZZER:%d\n",
+                WiFi.status() == WL_CONNECTED, mqtt.connected(), camLinked(),
+                camLinked() && camSensorOk, camBytes, motion, ledOn, buzzerOn);
+}
+
 bool i2cPresent(uint8_t address) {
   Wire.beginTransmission(address);
   return Wire.endTransmission() == 0;
@@ -350,5 +362,6 @@ void loop() {
   serviceOutputs();
   serviceNetwork();
   serviceOled();
+  serviceSerial();
   delay(10);
 }
